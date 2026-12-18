@@ -58,9 +58,10 @@ stage at a time in an external build system only works if every hook is carried 
 |---|---|---|
 | **Process lifetime:** setup and teardown around a phase | `jetty:start`/`stop`, `exec:java` servers, docker start/stop | A stage runs its phases in one Maven invocation, so a phase and its `pre-`/`post-` (Maven 4 `before:`/`after:`) hooks run together. |
 | **Project-property handoff** | `jacoco:prepare-agent` → `argLine`, buildnumber, port reservation | Recorded and replayed state. |
+| **POM file replaced** | `flatten:flatten` with `updatePomFile` | Recorded and replayed state: later tasks package and release the flattened POM. |
 | **System-property handoff** | `properties:set-system-properties` | Recorded and replayed like project properties. JVM/runtime prefixes (`java.`, `os.`, `user.`, …) are ignored. |
 | **Side outputs written inside another mojo's process** | Agents in the test JVM (JaCoCo `.exec`, profilers), test code writing files | Whatever the task writes in the build directory, which the build system takes from the task's sandbox. |
-| **Model and lifecycle hooks of extensions** | flatten, CI-friendly versions, `@Execute` forks | Extensions run in every Maven process, so every task sees them. |
+| **Model and lifecycle hooks of extensions** | CI-friendly versions, `@Execute` forks | Extensions run in every Maven process, so every task sees them. |
 
 #### Maven 4
 
@@ -87,10 +88,10 @@ are relative to the reactor's directory.
 ### Project state
 
 `ProjectState` captures compile and test source roots, resources, properties, the artifact file,
-attached artifacts, project context values and (in sequential builds) system properties. Replayable
-diffs are: added source roots, property set/remove, the artifact file, newly attached artifacts,
-context values and system properties. Removed source roots, changed resources and replaced
-attachments make the recorded state incomplete instead of being dropped.
+the POM file, attached artifacts, project context values and (in sequential builds) system
+properties. Replayable diffs are: added source roots, property set/remove, the artifact file, the POM
+file, newly attached artifacts, context values and system properties. Removed source roots, changed
+resources and replaced attachments make the recorded state incomplete instead of being dropped.
 
 **Main risk:** a mojo can change things the diff can't see: static fields, the session.
 
