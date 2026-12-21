@@ -245,6 +245,31 @@ class ReleasePackageIT {
         assertEquals("lib.version=0.0.0", entry(nestedLib, "lib-version.properties").trim());
     }
 
+    /**
+     * flatten bound before the cut, as it is bound today: the POM it wrote at {@code 0.0.0} is the project's
+     * again once its state is replayed, and would be deployed as the POM of the release. The slice is refused by
+     * name before anything of the project runs, and nothing is deployed.
+     */
+    @Test
+    void aPomWrittenBeforeTheCutAtAnotherVersionIsRefused() throws IOException {
+        String name = "early-pom";
+        Path released = earlierRelease(name);
+        MavenBuild build = builtAtZero(name, released, "package");
+        Path staged = MavenBuild.emptyDir(TEST, name + "-staged");
+        List<String> args = new ArrayList<>(List.of("deploy", deployTo(staged), "-pl", "lib", "-am", "-Dmojoio.only=lib",
+                "-Dmojoio.from=generate-test-sources", OMIT));
+        args.addAll(MAPPING);
+        MavenBuild.Result refused = build.runAllowingFailure(args.toArray(String[]::new));
+        assertFalse(refused.exitCode() == 0, refused.log());
+        assertTrue(refused.log().contains("[mojo-io] REFUSED version-mapping: the POM "
+                + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for com.example.release:lib, "
+                + ".flattened-pom.xml, says version 0.0.0, and the project is at 1.4.0"), refused.log());
+        assertFalse(ran(refused, "jar"), refused.log());
+        assertFalse(Files.exists(staged));
+        // The same build, with no mapping, replays the POM as it did: it is the POM of that version.
+        build.run("package", "-pl", "lib", "-am", "-Dmojoio.only=lib", "-Dmojoio.from=generate-test-sources", OMIT);
+    }
+
     /** What the reference deploys says the release's versions wherever a version is said. */
     private static void assertSaysItsVersions(Path staged) throws IOException {
         Path group = staged.resolve(GROUP);

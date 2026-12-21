@@ -165,4 +165,41 @@ class ProjectStateTest {
         }
         assertNull(System.getProperty("mojoio.test.none"));
     }
+    /**
+     * A release's versions mapped over what a build at another version recorded: the POM a replayed execution set
+     * is refused where it says another version than the project is at, its own or its parent's; one that says the
+     * project's version, or says its version by an expression, is let through.
+     */
+    @Test
+    void aReplayedPomOfAnotherVersionIsRefusedInAMappedTask(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        PathNormalizer here = new PathNormalizer(dir, dir, dir.resolve("m2"));
+        Model model = new Model();
+        model.setGroupId("g");
+        model.setArtifactId("a");
+        model.setVersion("2.0.0");
+        MavenProject project = new MavenProject(model);
+        project.setFile(dir.resolve("pom.xml").toFile());
+        java.util.Map<String, List<StateChange>> replayed = java.util.Map.of("org.codehaus.mojo:flatten-maven-plugin:flatten@flatten",
+                List.of(new StateChange(ProjectState.POM_FILE, "", "@@BASEDIR@@/.flattened-pom.xml")));
+        Path pom = dir.resolve(".flattened-pom.xml");
+        String head = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId>";
+
+        java.nio.file.Files.writeString(pom, head + "<version>0.0.0</version></project>");
+        Resolution.Refused own = org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
+                () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, "generate-test-sources"));
+        assertTrue(own.getMessage().startsWith("[mojo-io] REFUSED version-mapping: the POM "
+                + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for g:a, .flattened-pom.xml, says version "
+                + "0.0.0, and the project is at 2.0.0"), own.getMessage());
+        assertTrue(own.getMessage().contains("Bind the goal at generate-test-sources or later"), own.getMessage());
+
+        java.nio.file.Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion><parent><groupId>g</groupId>"
+                + "<artifactId>p</artifactId><version>0.0.0</version></parent><artifactId>a</artifactId></project>");
+        org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
+                () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null));
+
+        java.nio.file.Files.writeString(pom, head + "<version>2.0.0</version></project>");
+        MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null);
+        java.nio.file.Files.writeString(pom, head + "<version>${revision}</version></project>");
+        MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null);
+    }
 }
