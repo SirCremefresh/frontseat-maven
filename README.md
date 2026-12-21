@@ -163,9 +163,12 @@ Refused by name: a directory mapped that is not there (`version-mapping`); a pro
 is no SNAPSHOT whose POM names a SNAPSHOT (`snapshot-reference`), as Maven's release plugin refuses one: its
 parent, dependencies, build and report plugins and build extensions as Maven built them, and the dependencies
 and plugins its own POM manages; a POM Maven read without its places, which another component that reads POMs
-ahead of mojo-io, or a model kept from an earlier read, would cause (`version-mapping`); and a mapping in the
-Maven Daemon without `-Dmvnd.noModelCache=true`, whose models outlive a build (`version-mapping`). With no
-mapping, nothing of this runs.
+ahead of mojo-io, or a model kept from an earlier read, would cause (`version-mapping`); a mapping in the
+Maven Daemon without `-Dmvnd.noModelCache=true`, whose models outlive a build (`version-mapping`); and, in a
+task that maps (`mojoio.only`, `mojoio.from`) over what a build at other versions recorded, a POM a replayed
+execution set as the project's (flatten's `.flattened-pom.xml`) that says another version than the project is
+at (`version-mapping`): that build wrote it, and it would be published as this one's, so the goal is bound at
+`mojoio.from` or later, where it runs in the task. With no mapping, nothing of this runs.
 
 ### Continuing a build
 

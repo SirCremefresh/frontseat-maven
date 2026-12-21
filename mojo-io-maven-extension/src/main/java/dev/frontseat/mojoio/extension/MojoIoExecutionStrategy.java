@@ -138,9 +138,43 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
             // (MojoExecutor's DependencyContext): what upstream may be replayed is what they all need.
             replayUpstream(session, project, executions, config);
         }
-        replayOwn(session, project, executions, plan, omitted, normalizer);
+        Map<String, List<StateChange>> replayed = replayOwn(session, project, executions, plan, omitted, normalizer);
+        if (config.maps()) {
+            try {
+                pomOfItsVersion(project, replayed, normalizer, config.from());
+            } catch (Resolution.Refused e) {
+                throw new LifecycleExecutionException(e.getMessage(), project);
+            }
+        }
         for (MojoExecution m : plan) {
             executeOne(m, session, project, runner, normalizer);
+        }
+    }
+
+    /**
+     * A release's versions ({@link VersionMapping}) over what a build at other versions recorded: the POM a
+     * replayed execution set as the project's (flatten's, shade's dependency-reduced POM) is the file that build
+     * wrote, at its versions, and would be installed and deployed as the mapped project's. Refused by name where
+     * it says another version than the project is at. An execution that runs in this build writes its POM again,
+     * and is not replayed; a version the file says by an expression is not known here, and is let through.
+     */
+    static void pomOfItsVersion(MavenProject project, Map<String, List<StateChange>> replayed,
+                                PathNormalizer normalizer, String from) {
+        for (Map.Entry<String, List<StateChange>> execution : replayed.entrySet()) {
+            for (StateChange change : execution.getValue()) {
+                if (!ProjectState.POM_FILE.equals(change.kind())) {
+                    continue;
+                }
+                java.io.File pom = new java.io.File(normalizer.denormalize(change.value()));
+                String says = ProjectState.versionOf(pom);
+                if (says != null && !says.contains("${") && !says.equals(project.getVersion())) {
+                    throw new Resolution.Refused("version-mapping", "the POM " + execution.getKey() + " set for "
+                            + id(project) + ", " + pom.getName() + ", says version " + says + ", and the project is at "
+                            + project.getVersion() + ": a build at another version wrote it, and it would be published "
+                            + "as this one's. Bind the goal at " + (from == null ? "a phase this build runs" : from)
+                            + " or later, so that it writes the POM in this build.");
+                }
+            }
         }
     }
 
@@ -276,10 +310,11 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
      * {@code omitted}, and have neither run nor been replayed in this build, through the last phase of the
      * executions Maven gave ({@code given}), those left out of the plan among them. Maven 3 calls the
      * strategy once per project; Maven 4's concurrent builder once per lifecycle step, with partial plans,
-     * so later calls replay what the later steps need.
+     * so later calls replay what the later steps need. Returns what this call replayed, per execution identity.
      */
-    private void replayOwn(MavenSession session, MavenProject project, List<MojoExecution> given,
-                           List<MojoExecution> plan, Set<String> omitted, PathNormalizer normalizer) {
+    private Map<String, List<StateChange>> replayOwn(MavenSession session, MavenProject project,
+                                                     List<MojoExecution> given, List<MojoExecution> plan,
+                                                     Set<String> omitted, PathNormalizer normalizer) {
         Map<String, List<StateChange>> applied = applied(session, project);
         Set<String> ran = executed(session, project);
         // State of phases after the last one in the plan is not this invocation's business. In a shared
@@ -294,11 +329,13 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
             last = Math.max(last, index);
         }
         int through = known ? last : Integer.MAX_VALUE;
-        applied.putAll(StateFiles.replayPending(project, plan, normalizer, state -> {
+        Map<String, List<StateChange>> replayed = StateFiles.replayPending(project, plan, normalizer, state -> {
             String identity = StateFiles.identity(state.execution());
             return !applied.containsKey(identity) && !ran.contains(identity) && !omitted.contains(identity)
                     && (state.phase() == null || LifecycleModel.EXECUTION_ORDER.indexOf(state.phase()) <= through);
-        }));
+        });
+        applied.putAll(replayed);
+        return replayed;
     }
 
     /**

@@ -430,6 +430,21 @@ final class ProjectState {
         project.addAttachedArtifact(artifact);
     }
 
+    /**
+     * The version the POM {@code file} says its project is at, as it is written: its own, or its parent's where
+     * it says none; {@code null} where the file cannot be read or says neither.
+     */
+    static String versionOf(File file) {
+        org.apache.maven.model.Model model = read(file);
+        if (model == null) {
+            return null;
+        }
+        if (model.getVersion() != null) {
+            return model.getVersion();
+        }
+        return model.getParent() == null ? null : model.getParent().getVersion();
+    }
+
     /** The model {@code file} holds, as Maven's reader reads it; {@code null} where it cannot be read. */
     private static org.apache.maven.model.Model read(File file) {
         try (java.io.InputStream in = java.nio.file.Files.newInputStream(file.toPath())) {
