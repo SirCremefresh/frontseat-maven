@@ -241,6 +241,33 @@ class ReleasePackageIT {
     }
 
     /**
+     * The released projects in one Maven, app named before lib in {@code -pl} and in {@code mojoio.only}: Maven runs
+     * them in the order they depend on each other, so app nests the lib this build released and not the one the
+     * build at {@code 0.0.0} left. One at a time and in parallel, what is deployed is what the reference deploys.
+     */
+    @Test
+    void theReleasedProjectsAreReleasedInOneMavenInWhateverOrderTheyAreNamed() throws IOException {
+        String name = "one-maven";
+        Path released = earlierRelease(name);
+        Path expected = MavenBuild.emptyDir(TEST, name + "-reference-staged");
+        reference(name, released, expected, MAPPING, "lib,app");
+        for (String threads : List.of("-T1", "-T4")) {
+            MavenBuild build = builtAtZero(name + threads, released, "package");
+            Map<String, String> classes = mainClasses(build.dir());
+            Path staged = MavenBuild.emptyDir(TEST, name + threads + "-staged");
+            MavenBuild.Result slice = release(build, "prepare-package", MAPPING,
+                    List.<String[]>of(new String[] {"app,lib", "app,lib"}), new String[] {"deploy", deployTo(staged)},
+                    RERUN, threads).get(0);
+            assertTrue(ran(slice, "deploy", "lib") && ran(slice, "deploy", "app"), slice.log());
+            assertFalse(ran(slice, "compile") || ran(slice, "testCompile"), slice.log());
+            // base, which is not released, runs nothing.
+            assertFalse(Pattern.compile("--- .* @ base ---").matcher(slice.log()).find(), slice.log());
+            assertEquals(classes, mainClasses(build.dir()));
+            assertSameFiles(expected, staged);
+        }
+    }
+
+    /**
      * A parent the published POMs keep (flatten resolves only the CI-friendly version) is a project of the map
      * like any other: released at a version of its own, from the same cut, and named at it by lib's and app's POMs.
      */
