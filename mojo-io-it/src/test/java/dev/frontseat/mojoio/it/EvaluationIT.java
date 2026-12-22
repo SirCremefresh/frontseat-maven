@@ -197,6 +197,52 @@ class EvaluationIT {
     }
 
     /**
+     * A build system that fetches first runs everything after offline, over the repository the fetch left
+     * and no other: the model with each project's dependencies, written to several files, then of a project
+     * its compile, its package from the phase after the compile without its tests, and its tests with their
+     * report; and of the project built on it the same, its tests left out of one run and run by the next.
+     */
+    @Test
+    void whatWasFetchedIsEnoughForEachRunOfAProjectOffline() throws Exception {
+        MavenBuild build = MavenBuild.checkout(PROJECT, "offline-runs", "reactor");
+        Path fetched = build.emptyRepository();
+        build.run("validate", "-b", "mojoio-describe", "-Dmojoio.resolve=build", "-Dmojoio.describe=fetched.json",
+                "-Dmaven.repo.local=" + fetched);
+        String repository = "-Dmaven.repo.local=" + fetched;
+        String lib = "com.example.evaluation:lib";
+        String app = "com.example.evaluation:app";
+        String tests = "-Dmojoio.omit=org.apache.maven.plugins:maven-surefire-plugin:test";
+
+        build.run("-o", repository, "validate", "-b", "mojoio-describe", "-Dmojoio.resolve=dependencies",
+                "-Dmojoio.describe=model.json,app/model.json");
+        assertEquals(Files.readString(build.dir().resolve("model.json")),
+                Files.readString(build.dir().resolve("app/model.json")));
+        JsonNode described = project(JSON.readTree(build.dir().resolve("app/model.json").toFile()), app);
+        assertEquals("dependency",
+                resolved(described, "org.junit.jupiter:junit-jupiter-api:jar:5.11.4").get("for").asText());
+
+        build.run("-o", repository, "-pl", lib, "-am", "-Dmojoio.only=" + lib, "process-classes");
+        MavenBuild.Result packaged = build.run("-o", repository, "-pl", lib, "-am", "-Dmojoio.only=" + lib,
+                "-Dmojoio.from=generate-test-sources", tests, "package");
+        assertTrue(Files.isRegularFile(build.dir().resolve("lib/target/lib-1.0.0-SNAPSHOT.jar")), packaged.log());
+        assertFalse(Files.exists(build.dir().resolve("lib/target/surefire-reports")), packaged.log());
+        build.run("-o", repository, "-pl", lib, "-am", "-Dmojoio.only=" + lib,
+                "-Dmojoio.from=generate-test-sources", "-Dmojoio.testReport=lib-tests.json", "verify");
+        assertEquals(1, JSON.readTree(build.dir().resolve("lib-tests.json").toFile()).required("executed").intValue());
+
+        build.run("-o", repository, "-pl", app + "," + lib, "-am", "-Dmojoio.only=" + app, "process-classes");
+        MavenBuild.Result verified = build.run("-o", repository, "-pl", app + "," + lib, "-am", "-Dmojoio.only=" + app,
+                "-Dmojoio.from=generate-test-sources", tests, "verify");
+        assertTrue(Files.isRegularFile(build.dir().resolve("app/target/app-1.0.0-SNAPSHOT.jar")), verified.log());
+        assertFalse(Files.exists(build.dir().resolve("app/target/surefire-reports")), verified.log());
+        build.run("-o", repository, "-pl", app + "," + lib, "-am", "-Dmojoio.only=" + app,
+                "-Dmojoio.from=generate-test-sources", "-Dmojoio.testReport=app-tests.json", "verify");
+        JsonNode report = JSON.readTree(build.dir().resolve("app-tests.json").toFile());
+        assertEquals(1, report.required("executed").intValue());
+        assertTrue(report.required("complete").booleanValue());
+    }
+
+    /**
      * The test provider fetched is the one Surefire itself picks, whatever its version: Surefire 3.6.0
      * runs JUnit 4 and 5 on the JUnit Platform alone, and has no provider of JUnit 3. An offline build of
      * what was fetched then runs the tests, on Surefire 3.6.0 as on the version Maven binds by default.
