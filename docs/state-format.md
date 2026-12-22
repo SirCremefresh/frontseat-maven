@@ -45,18 +45,20 @@ Paths in values use the tokens `@@BASEDIR@@` (the module), `@@ROOT@@` (the multi
 machine. If a value refers to a local-repository file that's missing (for example the JaCoCo agent
 jar), the state file isn't replayed, and the build log says which file is missing.
 
+In a build that maps a release's versions (`mojoio.versions`), an execution left to its recorded state by
+`mojoio.from` whose state is incomplete, unreadable or misses such a file is refused by name (`version-mapping`)
+instead of logged.
+
 ## Replay rules
 
 - **When:** before a project's executions run, at most once per execution and build. A plugin built in
   the reactor that a project of the build uses, with the reactor projects it needs, is replayed through
-  `package` earlier, before Maven plans: Maven 3 plans every project of the build, those that run nothing
-  among them, from its plugins' descriptors.
+  `package` earlier, before Maven plans.
 - **Own state:** the state of every recorded execution of the project that doesn't run in this build
   and hasn't run in it, through the last phase of the executions Maven runs it with (all of it if a
   phase of them is unknown). Compiling doesn't replay what packaging recorded. An execution bound
-  before `mojoio.from` is replayed instead of run, unless `mojoio.rerun` names its goal: then it runs,
-  after the others are replayed, and records its state anew. One `mojoio.omit` names is neither run
-  nor replayed. Executions that run record their own state.
+  before `mojoio.from` is replayed instead of run, unless `mojoio.rerun` names its goal. One
+  `mojoio.omit` names is neither run nor replayed. Executions that run record their own state.
 - **Upstream state with `mojoio.only`:** the projects that aren't selected run nothing. Their state is
   replayed when a selected project starts, and only **through the phase that project's mojos need them
   at**, by the same rules as the model's `upstream` (docs/model.md):

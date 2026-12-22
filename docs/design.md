@@ -22,10 +22,10 @@ injected.
   passes it every project's list of mojo executions plus a `MojoExecutionRunner` that runs one of
   them. We register `MojoIoExecutionStrategy` with `@Priority(10)`, so it wins over
   `DefaultMojosExecutionStrategy`. `maven-build-cache-extension` uses the same mechanism.
-- **Plugins the reactor builds**: Maven 3 plans a project from its plugins' descriptors before the
-  execution strategy is called for it, for every project of the build. So once the projects are read
-  (`afterProjectsRead`), a task replays the packaged state of the reactor plugins its projects use, and
-  Maven finds each plugin's jar in its reactor, as it finds any packaged project there.
+- **Plugins the reactor builds**: Maven 3 plans every project of the build from its plugins' descriptors
+  before the execution strategy is called. So once the projects are read (`afterProjectsRead`), a task
+  replays the packaged state of the reactor plugins its projects use, and Maven finds their jars in its
+  reactor.
 
 ## Per invocation
 
@@ -38,12 +38,11 @@ injected.
   of its upstream projects and of its own executions that do not run (those bound before
   `mojoio.from` among them, but for the goals `mojoio.rerun` names), then each execution runs.
   `ProjectState` is snapshotted around it, and the diff is written to the execution's state file.
-- **A release slice** (a task with `mojoio.versions`, `mojoio.released`, `mojoio.rerun` and
-  `deploy -DaltDeploymentRepository=local::file:<directory>`): the task of a project a tool built and keeps at
-  another version, run at the release's versions from where the project is packed. The mapping is Maven's
-  model from the start of the session; the state replayed is the kept build's, and holds no version but in the
-  files it names. The goals bound before `mojoio.from` that write the version are run again, by name; a POM a
-  replayed execution set that says another version is refused
+- **A release** (a task of every released project, with `mojoio.versions`, `mojoio.rerun` and
+  `deploy -DaltDeploymentRepository=local::file:<directory>`): projects a tool built and keeps at another
+  version are packed again at the release's. Maven's model has the mapped versions from the start of the
+  session; the state replayed is the kept build's. A replayed POM that says another version, and state that
+  cannot be replayed, are refused
   ([Releasing a build kept at another version](../README.md#releasing-a-build-kept-at-another-version)).
 
 ### What the build system owns

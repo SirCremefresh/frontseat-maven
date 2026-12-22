@@ -93,7 +93,7 @@ Read from `-D` user properties first, then system properties.
 | `mojoio.only` | unset | Comma-separated project ids (`groupId:artifactId` or `artifactId`). Other projects in the reactor replay their state but run no mojos, so `-pl app -am -Dmojoio.only=app` builds only `app` against its upstream projects' outputs ([rules](docs/state-format.md#replay-rules)). |
 | `mojoio.from` | unset | A phase of the default lifecycle. Of the projects `mojoio.only` selects, executions bound before it are not run: their recorded state is replayed, as an earlier run of the project left it. |
 | `mojoio.omit` | unset | Comma-separated `groupId:artifactId:goal`; executions of those goals are not run (a build that runs no test leaves out the goals that run them). |
-| `mojoio.rerun` | unset | Comma-separated `groupId:artifactId:goal`. An execution of one of those goals that `mojoio.from` leaves to its recorded state (bound before that phase, in a project whose mojos run) runs instead, and its state is recorded anew. The executions run again run in Maven's order, ahead of what the phase starts with, once the state of the other executions is replayed. With no `mojoio.from`, and for a goal bound at that phase or later, it changes nothing; a goal `mojoio.omit` names too is omitted. See [Releasing a build kept at another version](#releasing-a-build-kept-at-another-version). |
+| `mojoio.rerun` | unset | Comma-separated `groupId:artifactId:goal`. Executions of those goals bound before `mojoio.from` are run and recorded anew instead of replayed, first and in Maven's order. A goal bound later runs as it would; one `mojoio.omit` names too is omitted. See [Releasing a build kept at another version](#releasing-a-build-kept-at-another-version). |
 | `mojoio.testReport` | unset | Where the run's test report is written (see [Test reports](#test-reports)). |
 | `mojoio.versions` | unset | Comma-separated `directory=version`, each directory read from the directory of the POM Maven is given (the reactor's root): the version a release sets each project to whose POM the directory holds (the deepest directory named, of these and `mojoio.released`). See [Release versions](#release-versions). |
 | `mojoio.released` | unset | Comma-separated `directory=version`: each project whose POM the directory holds does not move; what names it names the version it was released at, and it keeps its own version. |
@@ -156,54 +156,64 @@ is no SNAPSHOT whose POM names a SNAPSHOT (`snapshot-reference`), as Maven's rel
 parent, dependencies, build and report plugins and build extensions as Maven built them, and the dependencies
 and plugins its own POM manages; a POM Maven read without its places, which another component that reads POMs
 ahead of mojo-io, or a model kept from an earlier read, would cause (`version-mapping`); a mapping in the
-Maven Daemon without `-Dmvnd.noModelCache=true`, whose models outlive a build (`version-mapping`); and, in a
-task that maps (`mojoio.only`, `mojoio.from`) over what a build at other versions recorded, a POM a replayed
-execution set as the project's (flatten's `.flattened-pom.xml`) that says another version than the project is
-at (`version-mapping`): that build wrote it, and it would be published as this one's, so the goal is named to
-run again (`mojoio.rerun`), or bound at `mojoio.from` or later, where it runs in the task. With no mapping,
-nothing of this runs.
+Maven Daemon without `-Dmvnd.noModelCache=true`, whose models outlive a build (`version-mapping`); and what a
+release over a kept build would get wrong
+([Releasing a build kept at another version](#releasing-a-build-kept-at-another-version)). With no mapping, nothing
+of this runs.
 
 ### Releasing a build kept at another version
 
-A build tool that builds and caches every project at one version (`0.0.0`) releases a project by running the
-end of its lifecycle again at the release's versions, over what that build recorded. One slice per released
-project:
+A build tool that builds and caches every project at one version (`0.0.0`) releases by running the end of the
+lifecycle again at the release's versions, over the outputs and state files that build left. Nothing is compiled
+again. The normal way is one Maven for all projects of the release:
 
 ```bash
-mvn -pl <id>,<upstream…> -am \
-  -Dmojoio.only=<id> -Dmojoio.from=prepare-package \
-  -Dmojoio.versions=<directory>=<version>,… -Dmojoio.released=<directory>=<version>,… \
+mvn -pl <id>,<id>,… -am \
+  -Dmojoio.only=<id>,<id>,… -Dmojoio.from=prepare-package \
+  -Dmojoio.versions=<directory>=<version>,… \
   -Dmojoio.rerun=<groupId:artifactId:goal>,… \
+  -Dmojoio.omit=<groupId:artifactId:goal>,… \
   deploy -DaltDeploymentRepository=local::file:<staging directory>
 ```
 
-The mapping sets the versions ([Release versions](#release-versions)). The executions bound before
-`mojoio.from` are replayed from the state the build recorded, so nothing is compiled again; from that phase
-on, the project is packed, installed and deployed at its release version, into a directory in a repository's
-layout, which the tool signs and uploads. `mojoio.omit` leaves out what the slice should not run of the phases
-it covers (tests, checks). From `prepare-package` no test is compiled; a tool that keeps a project only
-through `process-classes` may run the slice from `generate-test-sources` as well.
+Each project is packed, installed and deployed at its release version into the staging directory, in a
+repository's layout; the tool signs and uploads it once the whole build has passed. Maven orders the projects, and
+builds them in parallel with `-T`. The local repository is written too (`install`).
 
-- **Order.** A project's slice runs over the release slices of the reactor projects it needs: what it packs of
-  them (a nested jar, their classes) is what their slices left. Run over what the build at the other version
-  left of them, it packs that under the release's names, and nothing fails.
-- **The map.** `mojoio.versions` and `mojoio.released` name every project of the reactor that a released
-  project names: its parent, where the POM it publishes keeps it, its dependencies, the BOMs it imports. A
-  project in `mojoio.released` runs no slice, and is read from a repository at that version. A project the map
-  does not name keeps its present version, and is named at it.
-- **What says the release's version.** Whatever an execution that runs in the slice writes: those bound at
-  `mojoio.from` or later (the names of the files, the manifest, `pom.properties`, the jars an archive nests),
-  and those of the goals `mojoio.rerun` names, which write again what they wrote before that phase (flatten's
-  POM, Spring Boot's `build-info.properties`, filtered resources). A goal run again writes where it wrote
-  before, in the build directory the kept build left.
-- **What does not.** Anything else made before `mojoio.from` says the version of the build that made it: a
-  version compiled into classes (a generated source, an annotation processor, a constant), a generated
-  document. A POM set as the project's that says another version is refused by name, which says the goal to
-  run again; nothing else of this is detected.
-- **Maven 4** publishes the consumer POM it makes of the mapped model, which keeps the parent, and the POM a
-  goal set (flatten's) beside it as the build POM: there the parent is released with what inherits from it.
-- **The Maven Daemon** maps only with `-Dmvnd.noModelCache=true`.
-- **Offline.** A fetch with `mojoio.resolve=deploy` resolves the install and deploy plugins the slice runs.
+What the tool must get right:
+
+- **`mojoio.versions` names every project of the reactor that a released one names**: its parent, where the
+  published POM keeps it, its dependencies, the BOMs it imports. One that is not released now is named at its last
+  released version; where a released archive nests its jar, name it in `mojoio.only` too and do not upload it, or
+  the jar nested is the one built at the other version. A project the map does not name keeps the version it was
+  built at, and is named at it.
+- **`mojoio.rerun` names the goals bound before `mojoio.from` that write the version**: flatten, Spring Boot's
+  `build-info`, the plugin plugin's `descriptor` of a Maven plugin, `resources:resources` where a resource is filtered
+  with it. Rerunning `resources:resources` copies whatever lies in the resource directories at that time, build
+  output written there included.
+- **`mojoio.omit` names what a release does not run again**: tests and checks.
+- **The build directories are the release's afterwards.** A goal run again writes where it wrote before, at the
+  release's version, its state included: hand them to no later task.
+
+What was made before `mojoio.from` and is not run again keeps the version it was built at: a version compiled into
+classes, a generated document. Two cases are refused by name (`version-mapping`), saying the goal to run again: a
+POM a replayed goal set for the project that says another version than the project is at, and a goal whose recorded
+state cannot be replayed, whose changes would be missing from the release (omit it if only tests need them). Nothing
+else of this is detected.
+
+Also possible:
+
+- **One Maven per project.** Each runs after those of the reactor projects it needs. Run before them, it packs
+  the jars they were built with at the other version under the release's names, and nothing fails.
+- **`mojoio.released=<directory>=<version>`** for a project that is not released now: Maven then reads that project
+  from a repository instead of the reactor, so the POM published at that version must be complete, with its parent
+  and everything it names.
+- **From `generate-test-sources`**, where the build is kept only through `process-classes`.
+
+Maven 4 publishes the consumer POM it makes of the mapped model, which keeps the parent, and the POM a goal set
+(flatten's) beside it as the build POM: release the parent with what inherits from it. The Maven Daemon needs
+`-Dmvnd.noModelCache=true`. For an offline release, fetch with `mojoio.resolve=deploy`, which resolves the install
+and deploy plugins too.
 
 ## Published versions
 
