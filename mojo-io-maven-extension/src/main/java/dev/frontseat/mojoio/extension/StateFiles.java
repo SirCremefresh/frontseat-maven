@@ -106,6 +106,27 @@ final class StateFiles {
         return phase == null || phase.isBlank() ? null : model.treePhase(phase);
     }
 
+    /** Why what is recorded of {@code m} cannot be replayed; {@code null} where it can, or nothing is recorded. */
+    static String unreplayable(MavenProject project, MojoExecution m, PathNormalizer normalizer) {
+        Path file = file(project, m);
+        try {
+            return Files.exists(file) ? unreplayable(StateFile.read(file), normalizer) : null;
+        } catch (RuntimeException e) {
+            return "its state file cannot be read: " + e.getMessage();
+        }
+    }
+
+    private static String unreplayable(StateFile state, PathNormalizer normalizer) {
+        if (!state.complete()) {
+            return state.incompleteReason();
+        }
+        Set<Path> missing = new LinkedHashSet<>();
+        for (StateChange c : state.changes()) {
+            missing.addAll(normalizer.missingRepositoryFiles(c.value()));
+        }
+        return missing.isEmpty() ? null : "needs " + missing;
+    }
+
     static void record(MavenProject project, MojoExecution m, List<StateChange> changes, String incompleteReason,
                        String phase) {
         restoreDeleted(project);
@@ -158,20 +179,12 @@ final class StateFiles {
             if (planned.contains(identity(state.execution())) || !accept.test(state)) {
                 continue;
             }
-            if (!state.complete()) {
-                LOG.warn("[mojo-io] cannot replay {} for {}: {}", state.execution(), project.getArtifactId(),
-                        state.incompleteReason());
+            String cannot = unreplayable(state, normalizer);
+            if (cannot != null) {
+                LOG.warn("[mojo-io] cannot replay {} for {}: {}", state.execution(), project.getArtifactId(), cannot);
                 continue;
             }
-            Set<Path> missing = new LinkedHashSet<>();
             List<StateChange> records = state.changes();
-            for (StateChange c : records) {
-                missing.addAll(normalizer.missingRepositoryFiles(c.value()));
-            }
-            if (!missing.isEmpty()) {
-                LOG.warn("[mojo-io] cannot replay {}: needs {}", state.execution(), missing);
-                continue;
-            }
             ProjectState.apply(records, project, normalizer);
             remember(project, f, state);
             applied.put(identity(state.execution()), records);

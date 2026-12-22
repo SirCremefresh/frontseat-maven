@@ -72,6 +72,7 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                     executions.size());
             return;
         }
+        PathNormalizer normalizer = normalizer(session, project);
         List<MojoExecution> plan = new ArrayList<>();
         Set<String> omitted = new java.util.HashSet<>();
         for (MojoExecution m : executions) {
@@ -88,11 +89,19 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                         m.getGoal(), m.getExecutionId(), config.from());
                 plan.add(m);
             } else {
+                String unreplayable = config.maps() ? StateFiles.unreplayable(project, m, normalizer) : null;
+                if (unreplayable != null) {
+                    String goal = m.getGroupId() + ":" + m.getArtifactId() + ":" + m.getGoal();
+                    throw new LifecycleExecutionException(new Resolution.Refused("version-mapping", "what "
+                            + goal + "@" + m.getExecutionId() + " did to " + id(project) + " cannot be replayed ("
+                            + unreplayable + "), and would be missing from the release. Run the goal again in this "
+                            + "build (-Dmojoio.rerun=" + goal + "), or leave it out where the release needs nothing "
+                            + "of it (-Dmojoio.omit=" + goal + ").").getMessage(), project);
+                }
                 LOG.info(PREFIX + "FROM  {}:{}@{} bound before {}: replayed", m.getArtifactId(), m.getGoal(),
                         m.getExecutionId(), config.from());
             }
         }
-        PathNormalizer normalizer = normalizer(session, project);
         if (!config.only().isEmpty()) {
             // Maven resolves the dependencies of every execution it was given, those left out among them
             // (MojoExecutor's DependencyContext): what upstream may be replayed is what they all need.

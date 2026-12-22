@@ -361,6 +361,35 @@ class ReleasePackageIT {
     }
 
     /**
+     * A goal bound before the cut whose change of the project no state can hold (build-helper's add-resource) would
+     * be missing from the release without a word: the release is refused by name, and passes with the goal named to
+     * run again. The control: with no mapping, the same run warns and passes.
+     */
+    @Test
+    void aGoalWhoseStateCannotBeReplayedIsRefusedInARelease() {
+        MavenBuild build = MavenBuild.checkout("basic-multimodule", TEST, "unreplayable");
+        String goal = "org.codehaus.mojo:build-helper-maven-plugin:add-resource";
+        String[] lib = {"package", "-Pmore-resources", "-pl", "lib-core", "-am", "-Dmojoio.only=lib-core", OMIT};
+        build.run(lib);
+
+        String cut = "-Dmojoio.from=prepare-package";
+        String versions = "-Dmojoio.versions=.=2.0.0";
+        MavenBuild.Result refused = build.runAllowingFailure(with(lib, cut, versions));
+        assertFalse(refused.exitCode() == 0, refused.log());
+        assertTrue(refused.log().contains("[mojo-io] REFUSED version-mapping: what " + goal + "@more-resources did to "
+                + "com.example.samples:lib-core cannot be replayed (execution changed project resources)"), refused.log());
+        assertTrue(refused.log().contains("-Dmojoio.rerun=" + goal), refused.log());
+        assertFalse(ran(refused, "jar"), refused.log());
+
+        MavenBuild.Result released = build.run(with(lib, cut, versions, "-Dmojoio.rerun=" + goal));
+        assertTrue(ran(released, "add-resource"), released.log());
+        assertTrue(Files.isRegularFile(build.dir().resolve("lib-core/target/lib-core-2.0.0.jar")), released.log());
+
+        MavenBuild.Result unmapped = build.run(with(lib, cut));
+        assertTrue(unmapped.log().contains("[mojo-io] cannot replay "), unmapped.log());
+    }
+
+    /**
      * A fetch for a build that ends in {@code deploy}, as a release's slices do ({@code mojoio.resolve=deploy}),
      * resolves the plugins bound after {@code verify}, Maven's install and deploy among them. The control: a fetch
      * for a build resolves neither.
