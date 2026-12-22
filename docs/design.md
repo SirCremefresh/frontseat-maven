@@ -96,8 +96,9 @@ builds) system properties. Replayable diffs are: added source roots, property se
 file, newly attached artifacts (with the handler each was attached with), the POM file a mojo set, an
 original model the POM file holds, text context values and system properties. Removed source roots,
 changed resources, replaced attachments, a project moved to another directory, an original model no
-file holds and a context value removed or set to an object make the recorded state incomplete instead
-of being dropped: the build that records it logs `[mojo-io] INCOMPLETE`, and it is not replayed.
+file holds and a text context value removed make the recorded state incomplete instead of being
+dropped: the build that records it logs `[mojo-io] INCOMPLETE`, and it is not replayed. A context value
+that is no text (what Tycho keeps of a project it computed) is not recorded.
 
 **Main risk:** a mojo can change things the diff can't see: static fields, the session.
 

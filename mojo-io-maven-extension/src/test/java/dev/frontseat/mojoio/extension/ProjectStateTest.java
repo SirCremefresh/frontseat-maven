@@ -58,6 +58,7 @@ class ProjectStateTest {
         ProjectState before = ProjectState.capture(project, false);
         project.setContextValue("plain", "/work/p/target/x");
         owner.setContextValue("DeclarativeServicesMojoHeader", "OSGI-INF/a.xml");
+        owner.setContextValue("someObject", new Object()); // not text: not recorded
         List<StateChange> diff = before.diff(ProjectState.capture(project, false), n);
         String nested = "@" + ContextOwner.class.getName() + "#DeclarativeServicesMojoHeader";
         assertEquals(List.of(
@@ -137,19 +138,6 @@ class ProjectStateTest {
         ProjectState.apply(moved, again, n);
         assertEquals(new File("/work/p/target"), again.getBasedir());
         assertTrue(ProjectState.holds(moved.get(0), again, n));
-    }
-
-    /** A context value that is no text, which replay cannot make again, makes the state incomplete. */
-    @Test
-    void aContextObjectMakesTheStateIncomplete() {
-        MavenProject project = project();
-        ContextOwner owner = new ContextOwner();
-        project.setContextValue("tycho.reactor-project.12345", owner);
-        ProjectState before = ProjectState.capture(project, false);
-        owner.setContextValue("someObject", new Object());
-        NotCacheableException incomplete = org.junit.jupiter.api.Assertions.assertThrows(NotCacheableException.class,
-                () -> before.diff(ProjectState.capture(project, false), n));
-        assertTrue(incomplete.getMessage().startsWith("execution set context value @"), incomplete.getMessage());
     }
 
     @Test

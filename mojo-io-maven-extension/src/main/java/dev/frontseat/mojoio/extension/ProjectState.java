@@ -11,6 +11,8 @@ import java.util.TreeMap;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.model.Resource;
 import org.apache.maven.project.MavenProject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The parts of {@link MavenProject} that mojos commonly mutate and that later mojos read. A snapshot
@@ -23,6 +25,8 @@ import org.apache.maven.project.MavenProject;
  * build) are not held.
  */
 final class ProjectState {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ProjectState.class);
 
     static final String COMPILE_SOURCE_ROOT = "compileSourceRoot";
     static final String TEST_COMPILE_SOURCE_ROOT = "testCompileSourceRoot";
@@ -170,17 +174,13 @@ final class ProjectState {
                 throw new NotCacheableException("execution removed context value " + k);
             }
         }
-        for (String k : contextObjects.keySet()) {
-            if (!after.contextObjects.containsKey(k) && !after.contextValues.containsKey(k)) {
-                throw new NotCacheableException("execution removed context value " + k);
+        // An object is not recorded and not replayed: Tycho keeps what it computed of a project there, and
+        // a reactor of its is built project by project without them (TychoIT).
+        after.contextObjects.forEach((k, v) -> {
+            if (contextObjects.get(k) != v) {
+                LOG.debug("[mojo-io] execution set context value {} ({}): not recorded", k, v.getClass().getName());
             }
-        }
-        for (Map.Entry<String, Object> e : after.contextObjects.entrySet()) {
-            if (contextObjects.get(e.getKey()) != e.getValue()) {
-                throw new NotCacheableException("execution set context value " + e.getKey() + " to an object ("
-                        + e.getValue().getClass().getName() + ")");
-            }
-        }
+        });
         if (!Objects.equals(artifactFile, after.artifactFile)) {
             records.add(new StateChange(ARTIFACT_FILE, "", n.normalize(after.artifactFile)));
         }
