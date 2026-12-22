@@ -20,8 +20,7 @@ import org.apache.maven.project.MavenProject;
  * <p>Changes this class cannot replay (removed source roots, changed resources, replaced attachments, a
  * project moved to another directory) make the recorded state incomplete rather than being silently
  * dropped. Changes it cannot see at all (static fields, the session, system properties in a parallel
- * build) are not held: a goal known to make such changes is named among those whose effects cannot be recorded ({@link Stops#NOT_RECORDABLE}), and a
- * build stops before it.
+ * build) are not held.
  */
 final class ProjectState {
 

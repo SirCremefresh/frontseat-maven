@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -330,6 +331,29 @@ class ReleasePackageIT {
         assertFalse(Files.exists(staged));
         // The same build, with no mapping, replays the POM as it did: it is the POM of that version.
         build.run("package", "-pl", "lib", "-am", "-Dmojoio.only=lib", "-Dmojoio.from=generate-test-sources", OMIT);
+    }
+
+    /**
+     * A fetch for a build that ends in {@code deploy}, as a release's slices do ({@code mojoio.resolve=deploy}),
+     * resolves the plugins bound after {@code verify}, Maven's install and deploy among them. The control: a fetch
+     * for a build resolves neither.
+     */
+    @Test
+    void aFetchForAReleaseResolvesThePluginsBoundAfterVerify() {
+        MavenBuild build = MavenBuild.checkout(TEST, TEST, "fetch");
+        for (String resolve : List.of("build", "deploy")) {
+            JsonNode model = ModelFile.describe(build, "-Dmojoio.resolve=" + resolve,
+                    "-Dmaven.repo.local=" + build.emptyRepository(), "-pl", "lib", "-am", "validate");
+            boolean deploy = false;
+            boolean install = false;
+            JsonNode lib = ModelFile.project(model, "com.example.release:lib");
+            for (JsonNode r : lib.get("resolved")) {
+                deploy |= r.get("coordinate").asText().startsWith("org.apache.maven.plugins:maven-deploy-plugin:");
+                install |= r.get("coordinate").asText().startsWith("org.apache.maven.plugins:maven-install-plugin:");
+            }
+            assertEquals(resolve.equals("deploy"), deploy, resolve + ": " + lib.get("resolved"));
+            assertEquals(resolve.equals("deploy"), install, resolve + ": " + lib.get("resolved"));
+        }
     }
 
     /** What the reference deploys says the release's versions wherever a version is said. */

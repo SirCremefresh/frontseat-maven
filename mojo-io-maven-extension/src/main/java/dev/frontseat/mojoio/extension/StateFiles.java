@@ -72,13 +72,6 @@ final class StateFiles {
         return directory(project).resolve(m.getArtifactId() + "-" + m.getGoal() + "-" + m.getExecutionId() + ".state");
     }
 
-    /** The file {@code state} is recorded in, by its execution ({@code groupId:artifactId:version:goal@id}). */
-    static Path file(MavenProject project, StateFile state) {
-        String[] at = state.execution().split("@", 2);
-        String[] gav = at[0].split(":");
-        return directory(project).resolve(gav[1] + "-" + gav[gav.length - 1] + "-" + at[1] + ".state");
-    }
-
     /** {@code groupId:artifactId:version:goal@executionId}. */
     static String executionId(MojoExecution m) {
         return m.getGroupId() + ":" + m.getArtifactId() + ":" + m.getVersion() + ":" + m.getGoal() + "@" + m.getExecutionId();
@@ -111,68 +104,6 @@ final class StateFiles {
             phase = m.getMojoDescriptor().getPhase();
         }
         return phase == null || phase.isBlank() ? null : model.treePhase(phase);
-    }
-
-    /**
-     * The state files of {@code project}'s directory of state, each as it was read, by the identity of its
-     * execution ({@link #identity}); a file that cannot be read is under its own name, {@code null}.
-     */
-    static java.util.Map<String, StateFile> recorded(MavenProject project) {
-        java.util.Map<String, StateFile> out = new java.util.LinkedHashMap<>();
-        Path dir = directory(project);
-        if (!Files.isDirectory(dir)) {
-            return out;
-        }
-        try (Stream<Path> s = Files.list(dir)) {
-            for (Path f : s.filter(p -> p.toString().endsWith(".state")).sorted().toList()) {
-                try {
-                    StateFile state = StateFile.read(f);
-                    out.put(identity(state.execution()), state);
-                } catch (RuntimeException e) {
-                    out.put(f.getFileName().toString(), null);
-                }
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        return out;
-    }
-
-    /**
-     * Replays one recorded state onto {@code project}, as a session that continues a build does: a file of the local
-     * repository it needs that is not there is refused by name, not passed over.
-     */
-    static List<StateChange> replay(MavenProject project, StateFile state, PathNormalizer normalizer) {
-        Set<Path> missing = new LinkedHashSet<>();
-        for (StateChange c : state.changes()) {
-            missing.addAll(normalizer.missingRepositoryFiles(c.value()));
-        }
-        if (!missing.isEmpty()) {
-            throw new Resolution.Refused("retained-file", "the state " + state.execution() + " of "
-                    + project.getGroupId() + ":" + project.getArtifactId() + " needs " + missing + ", which is not there.");
-        }
-        ProjectState.apply(state.changes(), project, normalizer);
-        remember(project, file(project, state), state);
-        if (!state.changes().isEmpty()) {
-            LOG.info("[mojo-io] STATE {} @ {} replayed {} change(s)", state.execution(), project.getArtifactId(),
-                    state.changes().size());
-        }
-        return state.changes();
-    }
-
-    /** Removes what an earlier build recorded of {@code m}, which does not run in this one. */
-    static void forget(MavenProject project, MojoExecution m) {
-        try {
-            Files.deleteIfExists(file(project, m));
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        synchronized (KNOWN) {
-            java.util.Map<Path, StateFile> known = KNOWN.get(directory(project));
-            if (known != null) {
-                known.remove(file(project, m));
-            }
-        }
     }
 
     static void record(MavenProject project, MojoExecution m, List<StateChange> changes, String incompleteReason,

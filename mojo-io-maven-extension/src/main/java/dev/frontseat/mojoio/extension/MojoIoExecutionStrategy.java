@@ -10,7 +10,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
-import javax.inject.Inject;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.execution.MavenSession;
@@ -30,12 +29,9 @@ import org.slf4j.LoggerFactory;
  * <ol>
  *   <li>a project {@code mojoio.only} does not select: run nothing;</li>
  *   <li>otherwise leave out what {@code mojoio.from} (but for the goals {@code mojoio.rerun} names) and
- *       {@code mojoio.omit} leave out, and where the project
- *       stops ({@link Stops}) everything from there, replay the recorded state of what does not run in this build
- *       (upstream projects, and the project's own executions outside what runs), as far as what runs needs it,
- *       then run each execution and record what it changed in the project;</li>
- *   <li>continuing ({@code mojoio.continue}): replay each project's recorded executions up to where it stops,
- *       and run it from there.</li>
+ *       {@code mojoio.omit} leave out, replay the recorded state of what does not run in this build (upstream
+ *       projects, and the project's own executions outside what runs), as far as what runs needs it, then run
+ *       each execution and record what it changed in the project.</li>
  * </ol>
  */
 @Named
@@ -63,48 +59,12 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
 
     private final Map<MavenSession, LifecycleModel> lifecycles = Collections.synchronizedMap(new WeakHashMap<>());
 
-    private final Map<MavenSession, Set<String>> runningBySession = Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final Map<MavenSession, Set<String>> endedBySession = Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final Map<MavenSession, Map<String, Boolean>> changedBySession =
-            Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final Map<MavenSession, Stops> stopsBySession = Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final Map<MavenSession, Map<String, Map<String, dev.frontseat.mojoio.spec.StateFile>>> recordedBySession =
-            Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final Map<MavenSession, List<Incomplete>> incompleteBySession =
-            Collections.synchronizedMap(new WeakHashMap<>());
-
-    private final ModelExecutions modelExecutions;
-
-    @Inject
-    public MojoIoExecutionStrategy(ModelExecutions modelExecutions) {
-        this.modelExecutions = modelExecutions;
-    }
-
     @Override
     public void execute(List<MojoExecution> executions, MavenSession session, MojoExecutionRunner runner)
             throws LifecycleExecutionException {
         MojoIoConfig config = MojoIoConfig.from(session);
         MavenProject project = session.getCurrentProject();
         started.computeIfAbsent(session, k -> ConcurrentHashMap.newKeySet()).add(id(project));
-        // A lifecycle an execution forks runs within that execution's own run (on a copy of the project, which
-        // Maven puts in the session's place of it while the fork runs).
-        boolean forked = running(session).contains(id(project));
-        if (config.continues()) {
-            continueWith(executions, session, project, runner, config, forked);
-            return;
-        }
-        List<MojoExecution> stopped;
-        try {
-            stopped = config.stops() && !forked
-                    ? stops(session).after(executions, session, project, config, lifecycle(session)) : List.of();
-        } catch (Resolution.Refused e) {
-            throw new LifecycleExecutionException(e.getMessage(), project);
-        }
         if (!config.runs(project)) {
             // Only here so others can resolve it: it runs nothing. Its recorded state is replayed when a
             // selected project starts (a reactor plugin's, before Maven plans).
@@ -119,13 +79,6 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 omitted.add(StateFiles.identity(StateFiles.executionId(m)));
                 LOG.info(PREFIX + "OMIT  {}:{}@{} left out by mojoio.omit", m.getArtifactId(), m.getGoal(),
                         m.getExecutionId());
-            } else if (stopped.contains(m)) {
-                // Neither run nor replayed: a later session continues the project from here. What an earlier build
-                // recorded of it is no state of this one's, and would be replayed as one.
-                omitted.add(StateFiles.identity(StateFiles.executionId(m)));
-                StateFiles.forget(project, m);
-                LOG.info(PREFIX + "DEFER {}:{}@{} left to the session that continues {}", m.getArtifactId(),
-                        m.getGoal(), m.getExecutionId(), project.getArtifactId());
             } else if (!before(m, config.from())) {
                 plan.add(m);
             } else if (config.reruns(m.getGroupId(), m.getArtifactId(), m.getGoal())) {
@@ -189,76 +142,6 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
     }
 
     /**
-     * {@code mojoio.continue}: of {@code project}'s executions, those before where it stops are replayed from what
-     * an earlier build recorded, and from there on each runs, as an uninterrupted build would run it. It stops
-     * before the first execution that a build stops before ({@link Stops}), or that has nothing recorded: a
-     * build that went no further, a stage a tool set aside. A recorded state that is incomplete before that is
-     * refused by name: the files of an execution whose effects were not all recorded are no result to continue
-     * from. Within a forked lifecycle, which runs inside an execution that runs, everything runs.
-     */
-    private void continueWith(List<MojoExecution> executions, MavenSession session, MavenProject project,
-                              MojoExecutionRunner runner, MojoIoConfig config, boolean forked)
-            throws LifecycleExecutionException {
-        PathNormalizer normalizer = normalizer(session, project);
-        if (forked) {
-            for (MojoExecution m : executions) {
-                executeOne(m, session, project, runner, normalizer);
-            }
-            return;
-        }
-        Stops stops = stops(session);
-        LifecycleModel model = lifecycle(session);
-        Map<String, dev.frontseat.mojoio.spec.StateFile> recorded = recorded(session, project);
-        List<MojoExecution> run = new ArrayList<>();
-        List<String> replay = new ArrayList<>();
-        for (MojoExecution m : executions) {
-            if (config.omits(m.getGroupId(), m.getArtifactId(), m.getGoal())) {
-                LOG.info(PREFIX + "OMIT  {}:{}@{} left out by mojoio.omit", m.getArtifactId(), m.getGoal(),
-                        m.getExecutionId());
-                continue;
-            }
-            String identity = StateFiles.identity(StateFiles.executionId(m));
-            if (stops.of(project) == null) {
-                String reason;
-                try {
-                    reason = stops.reason(m, session, project, config, model);
-                } catch (Resolution.Refused | java.io.UncheckedIOException e) {
-                    throw new LifecycleExecutionException(e.getMessage(), project);
-                }
-                dev.frontseat.mojoio.spec.StateFile state = recorded.get(identity);
-                if (reason == null && state != null && !state.complete()) {
-                    throw new LifecycleExecutionException(new Resolution.Refused("incomplete-state", "the state "
-                            + StateFiles.executionId(m) + " of " + id(project) + " recorded is incomplete ("
-                            + state.incompleteReason() + "): the result of the build it ran in is no result to "
-                            + "continue from; continue from the one before.").getMessage(), project);
-                }
-                if (reason == null && state != null) {
-                    replay.add(identity);
-                    continue;
-                }
-                stops.stop(project, m, reason != null ? reason : "nothing of it is recorded", model);
-            }
-            run.add(m);
-        }
-        // In the order the executions ran: where two set the same thing (a POM file, the main artifact), the
-        // later one's is what an uninterrupted build has.
-        Map<String, List<StateChange>> applied = applied(session, project);
-        for (String identity : replay) {
-            if (!applied.containsKey(identity)) {
-                try {
-                    applied.put(identity, StateFiles.replay(project, recorded.get(identity), normalizer));
-                } catch (Resolution.Refused e) {
-                    throw new LifecycleExecutionException(e.getMessage(), project);
-                }
-            }
-        }
-        for (MojoExecution m : run) {
-            executeOne(m, session, project, runner, normalizer);
-        }
-        ended(session).add(id(project));
-    }
-
-    /**
      * Whether {@code m} is bound to a phase of the default lifecycle before {@code from}, by Maven 3's
      * names or Maven 4's; an execution of no phase, or of none of that lifecycle, is never before it.
      */
@@ -289,15 +172,7 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
         // change would be attributed to this mojo, so they are only tracked in sequential builds.
         boolean trackSystemProperties = !session.isParallel();
         ProjectState before = ProjectState.capture(project, trackSystemProperties);
-        Set<String> running = running(session);
-        boolean outermost = running.add(id(project));
-        try {
-            runner.run(m);
-        } finally {
-            if (outermost) {
-                running.remove(id(project));
-            }
-        }
+        runner.run(m);
         List<StateChange> state = List.of();
         String incomplete = null;
         try {
@@ -306,12 +181,9 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
         } catch (NotCacheableException e) {
             incomplete = e.getMessage();
         }
-        String phase = StateFiles.phaseOf(m, project, lifecycle(session));
-        StateFiles.record(project, m, state, incomplete, phase);
+        StateFiles.record(project, m, state, incomplete, StateFiles.phaseOf(m, project, lifecycle(session)));
         if (incomplete != null) {
             LOG.warn(PREFIX + "INCOMPLETE {} @ {}: {}", StateFiles.executionId(m), project.getArtifactId(), incomplete);
-            incompleteBySession.computeIfAbsent(session, s -> Collections.synchronizedList(new ArrayList<>()))
-                    .add(new Incomplete(id(project), StateFiles.executionId(m), phase, incomplete));
         }
     }
 
@@ -422,55 +294,6 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
         return executed.computeIfAbsent(session, s -> new ConcurrentHashMap<>())
                 .computeIfAbsent(id(project), k -> ConcurrentHashMap.newKeySet());
     }
-
-    /** The projects one of whose executions is running in {@code session}: a call for one of them is a fork. */
-    private Set<String> running(MavenSession session) {
-        return runningBySession.computeIfAbsent(session, s -> ConcurrentHashMap.newKeySet());
-    }
-
-    /** Where each project of {@code session} stops. */
-    Stops stops(MavenSession session) {
-        return stopsBySession.computeIfAbsent(session, s -> new Stops(modelExecutions,
-                MojoIoConfig.from(session).continues() ? id -> changedSinceBuild(session, id) : null));
-    }
-
-    /**
-     * Whether the project {@code id} of {@code session} hands what reads it other files than its build left
-     * ({@link Retained#changed}). Once the project has ended in the session the answer is kept; one still running,
-     * which only a reader the reactor sets no order for can meet, counts as changed and is asked again.
-     */
-    private boolean changedSinceBuild(MavenSession session, String id) {
-        if (!ended(session).contains(id)) {
-            return true;
-        }
-        return changedBySession.computeIfAbsent(session, s -> new ConcurrentHashMap<>()).computeIfAbsent(id, k -> {
-            for (MavenProject p : session.getProjects()) {
-                if (id(p).equals(id)) {
-                    return Retained.changed(p, normalizer(session, p), recorded(session, p));
-                }
-            }
-            return false;
-        });
-    }
-
-    /** The projects whose executions have all run or been replayed in {@code session}. */
-    private Set<String> ended(MavenSession session) {
-        return endedBySession.computeIfAbsent(session, s -> ConcurrentHashMap.newKeySet());
-    }
-
-    /** What {@code project}'s earlier builds recorded, read once in {@code session}. */
-    private Map<String, dev.frontseat.mojoio.spec.StateFile> recorded(MavenSession session, MavenProject project) {
-        return recordedBySession.computeIfAbsent(session, s -> new ConcurrentHashMap<>())
-                .computeIfAbsent(id(project), k -> StateFiles.recorded(project));
-    }
-
-    /** The executions whose state {@code session} recorded incomplete, in the order they ran. */
-    List<Incomplete> incomplete(MavenSession session) {
-        return List.copyOf(incompleteBySession.getOrDefault(session, List.of()));
-    }
-
-    /** An execution whose state was recorded incomplete: its project, its id, its phase and why. */
-    record Incomplete(String project, String execution, String phase, String reason) {}
 
     private LifecycleModel lifecycle(MavenSession session) {
         return lifecycles.computeIfAbsent(session, LifecycleModel::load);

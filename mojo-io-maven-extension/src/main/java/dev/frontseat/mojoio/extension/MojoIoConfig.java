@@ -28,7 +28,9 @@ import org.apache.maven.project.MavenProject;
  *       {@code build} resolves, besides, every artifact an offline build up to {@code verify} reads: each
  *       external build plugin bound up to {@code verify}, what a project adds to a reactor plugin, the
  *       compiler's annotation processors, the providers Surefire and Failsafe pick, and what Tycho reads of
- *       p2. Either refuses by name a version that floats (a range, {@code LATEST} or {@code RELEASE}), a
+ *       p2; {@code deploy} resolves what {@code build} does, and each external build plugin bound after
+ *       {@code verify} through {@code deploy} (Maven's install and deploy among them), for a build that ends
+ *       there. Each refuses by name a version that floats (a range, {@code LATEST} or {@code RELEASE}), a
  *       SNAPSHOT from outside the reactor and a plugin with no version, which no fetch can hold.</li>
  *   <li>{@code mojoio.only} (default unset): comma-separated project ids ({@code groupId:artifactId} or
  *       {@code artifactId}). Other projects in the reactor replay their state but run no mojos, so
@@ -77,17 +79,6 @@ import org.apache.maven.project.MavenProject;
  *   <li>{@code mojoio.reactors} (default unset): comma-separated POMs, or directories holding one, of other
  *       reactors of the repository, read from the reactor's root as the directories are, and read as written
  *       beside this one before the build, so that the directories map what they provide too.</li>
- *   <li>{@code mojoio.defer} (default unset): comma-separated {@code groupId:artifactId:goal}, goals that need
- *       what the build is not given (a key). Given, even empty, the build stops each project before the first execution
- *       of one of them, of a goal whose effects cannot be recorded, or that reads what a project that stops has
- *       not made ({@link Stops}).</li>
- *   <li>{@code mojoio.continue} (default unset): {@code true} continues the reactor from what earlier builds
- *       recorded: each project's recorded executions are replayed, and its lifecycle runs from where it stopped
- *       ({@link Continuation}).</li>
- *   <li>{@code mojoio.deployed} (default unset): a directory the files Maven deploys in the session are copied
- *       to, with a report of them ({@link DeployedFiles}).</li>
- *   <li>{@code mojoio.incomplete} (default unset): where the executions whose state was recorded incomplete in
- *       the session are reported.</li>
  * </ul>
  */
 public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> only, String from, Set<String> omit,
@@ -95,8 +86,7 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
                            Path artifactExpect, String releaseVersion,
                            Set<String> releaseUnserved, Path releaseArtifact, Path releasePom,
                            Map<Path, String> versions, Map<Path, String> released, Map<String, String> versionsOf,
-                           List<Path> reactors, Set<String> defer, boolean deferring, boolean continues,
-                           Path deployed, Path incomplete) {
+                           List<Path> reactors) {
 
     /** Whether the session maps a release's versions ({@link VersionMapping}): told any mapping at all. */
     public boolean maps() {
@@ -115,16 +105,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
     /** Whether the build describes the reactor and builds nothing. */
     public boolean describes() {
         return !describe.isEmpty();
-    }
-
-    /** Whether an execution of {@code groupId:artifactId:goal} needs what the build is not given ({@code mojoio.defer}). */
-    public boolean defers(String groupId, String artifactId, String goal) {
-        return defer.contains(groupId + ":" + artifactId + ":" + goal);
-    }
-
-    /** Whether a project stops anywhere in this session ({@link Stops}): told what it defers, or continuing. */
-    public boolean stops() {
-        return deferring || continues;
     }
 
     /** Whether an execution of {@code groupId:artifactId:goal} is left out ({@code mojoio.omit}). */
@@ -175,12 +155,7 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
                 directories(reactor, "mojoio.released", get(user, system, "mojoio.released", "")),
                 coordinates(get(user, system, "mojoio.versions.of", "")),
                 list(get(user, system, "mojoio.reactors", "")).stream()
-                        .map(f -> reactor.resolve(f).toAbsolutePath().normalize()).toList(),
-                goals("mojoio.defer", get(user, system, "mojoio.defer", "")),
-                raw(user, system, "mojoio.defer") != null,
-                flag("mojoio.continue", raw(user, system, "mojoio.continue")),
-                path(base, get(user, system, "mojoio.deployed", null)),
-                path(base, get(user, system, "mojoio.incomplete", null)));
+                        .map(f -> reactor.resolve(f).toAbsolutePath().normalize()).toList());
     }
 
     /** {@code directory=version}, comma-separated, each directory read from {@code base}. */
@@ -213,20 +188,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
             out.add(entry);
         }
         return out;
-    }
-
-    /**
-     * A switch: set with no value ({@code -Dmojoio.continue}, which Maven 3.9 reads as {@code true} and Maven 4 as
-     * nothing) or {@code true}; unset or {@code false}, off.
-     */
-    private static boolean flag(String option, String value) {
-        if (value == null || value.trim().equalsIgnoreCase("false")) {
-            return false;
-        }
-        if (!value.isBlank() && !value.trim().equalsIgnoreCase("true")) {
-            throw new Resolution.Refused("unknown-option", option + " is true or false.");
-        }
-        return true;
     }
 
     /** {@code groupId:artifactId:version=version}, comma-separated, keyed by {@code groupId:artifactId:version}. */
@@ -273,11 +234,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
 
     private static Path path(Path base, String file) {
         return file == null ? null : base.resolve(file).toAbsolutePath().normalize();
-    }
-
-    private static String raw(Properties user, Properties system, String name) {
-        String v = user.getProperty(name);
-        return v != null ? v : system.getProperty(name);
     }
 
     private static String get(Properties user, Properties system, String name, String def) {

@@ -48,17 +48,6 @@ injected.
   replayed execution set that says another version is refused
   ([Releasing a build kept at another version](../README.md#releasing-a-build-kept-at-another-version)).
 
-- **A build that stops** (`-Dmojoio.defer=<goals that need a key>`): each project stops before its first
-  execution of such a goal, of a goal whose effects cannot be recorded (Maven's install and deploy, which hand
-  what they do on through the session), or that reads what a project that stops has not made (`Stops`). Decided
-  before each execution, from the model and the executions Maven plans; nothing is discovered late. What the
-  state names is hashed once the session ends (`target/mojo-io/retained`).
-- **A continuation** (`-Dmojoio.continue deploy`): one session of the reactor, the projects that do not move left
-  out. Before anything runs: incomplete or unreadable state, a file that is not what the build left, and a
-  project that would deploy to nowhere are refused by name. Then each project replays its recorded executions up
-  to where it stops and runs from there; what Maven deploys is copied and listed (`mojoio.deployed`, an
-  `EventSpy` of Maven's repository events).
-
 ### What the build system owns
 
 The build system runs each task, checks its writes and caches the result, ideally in a fresh input
@@ -104,10 +93,13 @@ are relative to the reactor's directory.
 ### Project state
 
 `ProjectState` captures compile and test source roots, resources, properties, the artifact file,
-attached artifacts, project context values and (in sequential builds) system properties. Replayable
-diffs are: added source roots, property set/remove, the artifact file, newly attached artifacts,
-context values and system properties. Removed source roots, changed resources and replaced
-attachments make the recorded state incomplete instead of being dropped.
+attached artifacts, the POM file, the original model, project context values and (in sequential
+builds) system properties. Replayable diffs are: added source roots, property set/remove, the artifact
+file, newly attached artifacts (with the handler each was attached with), the POM file a mojo set, an
+original model the POM file holds, text context values and system properties. Removed source roots,
+changed resources, replaced attachments, a project moved to another directory, an original model no
+file holds and a context value removed or set to an object make the recorded state incomplete instead
+of being dropped: the build that records it logs `[mojo-io] INCOMPLETE`, and it is not replayed.
 
 **Main risk:** a mojo can change things the diff can't see: static fields, the session.
 

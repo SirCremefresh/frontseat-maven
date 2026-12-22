@@ -226,14 +226,6 @@ final class VersionMapping {
         return added.getOrDefault(real(file), List.of());
     }
 
-    /**
-     * Of {@code projects}, those that do not move: the deepest of {@code versions} and {@code released} that holds
-     * the POM of each is one of {@code released}, as {@link #learn} decides it.
-     */
-    static List<Project> released(List<Project> projects, Map<Path, String> versions, Map<Path, String> released) {
-        return projects.stream().filter(p -> isReleased(p, versions, released)).toList();
-    }
-
     private static boolean isReleased(Project project, Map<Path, String> versions, Map<Path, String> released) {
         Map.Entry<Path, String> moved = deepest(versions, project.pom().getParent());
         Map.Entry<Path, String> kept = deepest(released, project.pom().getParent());
