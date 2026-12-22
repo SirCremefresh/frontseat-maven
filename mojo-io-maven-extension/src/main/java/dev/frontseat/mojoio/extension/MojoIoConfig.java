@@ -52,19 +52,6 @@ import org.apache.maven.project.MavenProject;
  *       elsewhere, and fails nothing.</li>
  *   <li>{@code mojoio.testReport} (default unset): where the run's test report is written
  *       ({@link TestReport}).</li>
- *   <li>{@code mojoio.release.version} (default unset): the version a release builds at. A project whose
- *       mojos run ({@code mojoio.only}) and whose own version is another is refused by name before anything
- *       runs ({@link ReleaseVersion}); {@code 0.0.0-dev}, what a build that is no release is given, checks
- *       nothing.</li>
- *   <li>{@code mojoio.release.unserved} (default unset): comma-separated project ids
- *       ({@code groupId:artifactId}) a tool does not release. Told a release's version, other than
- *       {@code 0.0.0-dev}, the build is refused by name before anything runs ({@link ReleaseFiles#unserved}).</li>
- *   <li>{@code mojoio.release.artifact} (default unset): where the main artifact of the one project whose
- *       mojos run is copied once the build has passed ({@link ReleaseFiles}); refused by name where Maven made
- *       no main artifact file.</li>
- *   <li>{@code mojoio.release.pom} (default unset): where that project's POM is written once the build has
- *       passed, with the version Maven built it at in place of what Maven's CI-friendly properties say
- *       ({@link ReleaseFiles#pom}).</li>
  *   <li>{@code mojoio.versions} (default unset): comma-separated {@code directory=version}: each project whose
  *       POM the directory holds (the deepest named, of these and {@code mojoio.released}) is set to that
  *       version, and every place of the reactor's POMs that names it at its present version, as Maven
@@ -83,8 +70,7 @@ import org.apache.maven.project.MavenProject;
  */
 public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> only, String from, Set<String> omit,
                            Set<String> rerun,
-                           Path artifactExpect, String releaseVersion,
-                           Set<String> releaseUnserved, Path releaseArtifact, Path releasePom,
+                           Path artifactExpect,
                            Map<Path, String> versions, Map<Path, String> released, Map<String, String> versionsOf,
                            List<Path> reactors) {
 
@@ -147,10 +133,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
                 new TreeSet<>(list(get(user, system, "mojoio.omit", ""))),
                 goals("mojoio.rerun", get(user, system, "mojoio.rerun", "")),
                 path(base, get(user, system, "mojoio.artifact.expect", null)),
-                get(user, system, "mojoio.release.version", null),
-                new TreeSet<>(list(get(user, system, "mojoio.release.unserved", ""))),
-                path(base, get(user, system, "mojoio.release.artifact", null)),
-                path(base, get(user, system, "mojoio.release.pom", null)),
                 directories(reactor, "mojoio.versions", get(user, system, "mojoio.versions", "")),
                 directories(reactor, "mojoio.released", get(user, system, "mojoio.released", "")),
                 coordinates(get(user, system, "mojoio.versions.of", "")),

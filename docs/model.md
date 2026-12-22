@@ -97,7 +97,7 @@ is written as an expression the model leaves to the plugin (`${…}`).
 
 The prediction is checked when the project is built: told where a tool expects the main artifact
 (`mojoio.artifact.expect`), a run says by name where Maven made it elsewhere, or made none. It fails
-nothing. A release (`mojoio.release.artifact`) copies the file Maven made, wherever it is.
+nothing.
 
 Not followed: a path that only a parameter's default property makes (a property the plugin's
 descriptor names as the default of `outputDirectory`, say). Reading it would need the descriptor.

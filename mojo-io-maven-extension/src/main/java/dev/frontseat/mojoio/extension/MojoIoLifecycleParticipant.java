@@ -368,20 +368,6 @@ public class MojoIoLifecycleParticipant extends AbstractMavenLifecycleParticipan
                 throw new MavenExecutionException("[mojo-io] a mapped POM could not be written: " + e.getMessage(), e);
             }
         }
-        for (MavenProject project : session.getProjects()) {
-            if (!config.runs(project)) continue;
-            try {
-                ReleaseVersion.check(project, config.releaseVersion());
-            } catch (Resolution.Refused e) {
-                throw new MavenExecutionException(e.getMessage(), project.getFile());
-            }
-        }
-        try {
-            ReleaseFiles.unserved(config.releaseUnserved(), config.releaseVersion());
-        } catch (Resolution.Refused e) {
-            throw new MavenExecutionException(e.getMessage(),
-                    session.getTopLevelProject() == null ? null : session.getTopLevelProject().getFile());
-        }
         if (!config.describes() && !config.only().isEmpty()) {
             strategy.replayReactorPlugins(session, config);
         }
@@ -432,40 +418,12 @@ public class MojoIoLifecycleParticipant extends AbstractMavenLifecycleParticipan
             checkSelected(session, config);
             if (!failed) {
                 expected(session, config);
-                released(session, config);
             }
         } catch (MavenExecutionException failure) {
             testReport.finish(session, false);
             throw failure;
         }
         testReport.finish(session, !failed);
-    }
-
-    /**
-     * What a release is given of the one project whose mojos ran, once the build has passed: its main
-     * artifact and its POM, where each is asked for ({@link ReleaseFiles}).
-     */
-    private void released(MavenSession session, MojoIoConfig config) throws MavenExecutionException {
-        if (config.releaseArtifact() == null && config.releasePom() == null) {
-            return;
-        }
-        java.util.List<MavenProject> running = session.getProjects() == null ? java.util.List.of()
-                : session.getProjects().stream().filter(config::runs).toList();
-        if (config.only().isEmpty() || running.size() != 1) {
-            throw new MavenExecutionException("[mojo-io] REFUSED release-artifact: what a release is given is of "
-                    + "one project, which mojoio.only names, and " + running.size() + " ran.",
-                    session.getTopLevelProject() == null ? null : session.getTopLevelProject().getFile());
-        }
-        MavenProject project = running.get(0);
-        try {
-            ReleaseFiles.artifact(project, config.releaseArtifact());
-            ReleaseFiles.pom(project, config.releasePom(), session.getUserProperties(), config.releaseVersion());
-        } catch (Resolution.Refused e) {
-            throw new MavenExecutionException(e.getMessage(), project.getFile());
-        } catch (java.io.IOException e) {
-            throw new MavenExecutionException("[mojo-io] what a release is given of " + project.getId()
-                    + " could not be written: " + e.getMessage(), e);
-        }
     }
 
     /**
