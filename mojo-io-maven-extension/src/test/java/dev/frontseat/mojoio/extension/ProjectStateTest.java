@@ -2,15 +2,20 @@ package dev.frontseat.mojoio.extension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.frontseat.mojoio.spec.StateChange;
 import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import org.apache.maven.lifecycle.LifecycleExecutionException;
 import org.apache.maven.model.Model;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class ProjectStateTest {
 
@@ -153,46 +158,35 @@ class ProjectStateTest {
         }
         assertNull(System.getProperty("mojoio.test.none"));
     }
+
     /**
-     * A release's versions mapped over what a build at another version recorded: the POM a replayed execution set
-     * is refused where it says another version than the project is at, its own or its parent's; one that says the
-     * project's version, or says its version by an expression, is let through.
+     * The POM a replayed execution set is refused in a mapped task where it says another version than the project is
+     * at, its own or its parent's. One that says the project's version, or an expression, is let through.
      */
     @Test
-    void aReplayedPomOfAnotherVersionIsRefusedInAMappedTask(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        PathNormalizer here = new PathNormalizer(dir, dir, dir.resolve("m2"));
+    void aReplayedPomOfAnotherVersionIsRefusedInAMappedTask(@TempDir Path dir) throws Exception {
         Model model = new Model();
         model.setGroupId("g");
         model.setArtifactId("a");
         model.setVersion("2.0.0");
         MavenProject project = new MavenProject(model);
-        project.setFile(dir.resolve("pom.xml").toFile());
-        java.util.Map<String, List<StateChange>> replayed = java.util.Map.of("org.codehaus.mojo:flatten-maven-plugin:flatten@flatten",
+        String flatten = "org.codehaus.mojo:flatten-maven-plugin:flatten";
+        Map<String, List<StateChange>> replayed = Map.of(flatten + "@flatten",
                 List.of(new StateChange(ProjectState.POM_FILE, "", "@@BASEDIR@@/.flattened-pom.xml")));
+        PathNormalizer here = new PathNormalizer(dir, dir, dir.resolve("m2"));
         Path pom = dir.resolve(".flattened-pom.xml");
-        String head = "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId>";
 
-        java.nio.file.Files.writeString(pom, head + "<version>0.0.0</version></project>");
-        Resolution.Refused own = org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
-                () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, "generate-test-sources"));
-        assertTrue(own.getMessage().startsWith("[mojo-io] REFUSED version-mapping: the POM "
-                + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for g:a, .flattened-pom.xml, says version "
-                + "0.0.0, and the project is at 2.0.0"), own.getMessage());
-        assertTrue(own.getMessage().contains("Run the goal again in this build "
-                + "(-Dmojoio.rerun=org.codehaus.mojo:flatten-maven-plugin:flatten), or bind it at generate-test-sources "
-                + "or later, so that it writes the POM in this build."), own.getMessage());
-
-        java.nio.file.Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion><parent><groupId>g</groupId>"
-                + "<artifactId>p</artifactId><version>0.0.0</version></parent><artifactId>a</artifactId></project>");
-        Resolution.Refused parents = org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
-                () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null));
-        // With no phase to run from, no execution is left to its state for being bound before one.
-        assertTrue(parents.getMessage().endsWith("Bind the goal at a phase this build runs, so that it writes the POM "
-                + "in this build."), parents.getMessage());
-
-        java.nio.file.Files.writeString(pom, head + "<version>2.0.0</version></project>");
-        MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null);
-        java.nio.file.Files.writeString(pom, head + "<version>${revision}</version></project>");
-        MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null);
+        for (String another : List.of("<version>0.0.0</version>", "<parent><version>0.0.0</version></parent>")) {
+            Files.writeString(pom, "<project>" + another + "</project>");
+            String refused = assertThrows(LifecycleExecutionException.class,
+                    () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here)).getMessage();
+            assertTrue(refused.startsWith("[mojo-io] REFUSED version-mapping: the POM " + flatten + "@flatten set for "
+                    + "g:a, .flattened-pom.xml, says version 0.0.0, and the project is at 2.0.0"), refused);
+            assertTrue(refused.contains("-Dmojoio.rerun=" + flatten + " "), refused);
+        }
+        for (String version : List.of("2.0.0", "${revision}")) {
+            Files.writeString(pom, "<project><version>" + version + "</version></project>");
+            MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here);
+        }
     }
 }

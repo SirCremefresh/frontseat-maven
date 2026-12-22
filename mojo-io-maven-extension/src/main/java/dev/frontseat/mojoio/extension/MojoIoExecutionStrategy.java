@@ -83,8 +83,6 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
             } else if (!before(m, config.from())) {
                 plan.add(m);
             } else if (config.reruns(m.getGroupId(), m.getArtifactId(), m.getGoal())) {
-                // Run in the order Maven gave, ahead of what the phase starts with, once the state of the
-                // executions left out is replayed; its own recorded state is not, and is recorded anew.
                 LOG.info(PREFIX + "RERUN {}:{}@{} bound before {}: run again (mojoio.rerun)", m.getArtifactId(),
                         m.getGoal(), m.getExecutionId(), config.from());
                 plan.add(m);
@@ -92,11 +90,10 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 String unreplayable = config.maps() ? StateFiles.unreplayable(project, m, normalizer) : null;
                 if (unreplayable != null) {
                     String goal = m.getGroupId() + ":" + m.getArtifactId() + ":" + m.getGoal();
-                    throw new LifecycleExecutionException(new Resolution.Refused("version-mapping", "what "
-                            + goal + "@" + m.getExecutionId() + " did to " + id(project) + " cannot be replayed ("
-                            + unreplayable + "), and would be missing from the release. Run the goal again in this "
-                            + "build (-Dmojoio.rerun=" + goal + "), or leave it out where the release needs nothing "
-                            + "of it (-Dmojoio.omit=" + goal + ").").getMessage(), project);
+                    throw refused(project, "what " + goal + "@" + m.getExecutionId() + " did to " + id(project)
+                            + " cannot be replayed (" + unreplayable + "), and would be missing from the release. Run the "
+                            + "goal again in this build (-Dmojoio.rerun=" + goal + "), or leave it out where the release "
+                            + "needs nothing of it (-Dmojoio.omit=" + goal + ").");
                 }
                 LOG.info(PREFIX + "FROM  {}:{}@{} bound before {}: replayed", m.getArtifactId(), m.getGoal(),
                         m.getExecutionId(), config.from());
@@ -107,13 +104,9 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
             // (MojoExecutor's DependencyContext): what upstream may be replayed is what they all need.
             replayUpstream(session, project, executions, config);
         }
-        Map<String, List<StateChange>> replayed = replayOwn(session, project, executions, plan, omitted, normalizer);
+        replayOwn(session, project, executions, plan, omitted, normalizer);
         if (config.maps()) {
-            try {
-                pomOfItsVersion(project, replayed, normalizer, config.from());
-            } catch (Resolution.Refused e) {
-                throw new LifecycleExecutionException(e.getMessage(), project);
-            }
+            pomOfItsVersion(project, applied(session, project), normalizer);
         }
         for (MojoExecution m : plan) {
             executeOne(m, session, project, runner, normalizer);
@@ -121,15 +114,12 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
     }
 
     /**
-     * A release's versions ({@link VersionMapping}) over what a build at other versions recorded: the POM a
-     * replayed execution set as the project's (flatten's, shade's dependency-reduced POM) is the file that build
-     * wrote, at its versions, and would be installed and deployed as the mapped project's. Refused by name where
-     * it says another version than the project is at. An execution that runs in this build ({@code mojoio.rerun},
-     * where it is bound before {@code mojoio.from}) writes its POM again, and is not replayed; a version the file
-     * says by an expression is not known here, and is let through.
+     * Refuses by name a POM a replayed execution set as the project's (flatten's) that says another version than the
+     * project is mapped to: a build at that version wrote it, and it would be installed and deployed as this one's. A
+     * version it says by an expression is not known here, and is let through.
      */
     static void pomOfItsVersion(MavenProject project, Map<String, List<StateChange>> replayed,
-                                PathNormalizer normalizer, String from) {
+                                PathNormalizer normalizer) throws LifecycleExecutionException {
         for (Map.Entry<String, List<StateChange>> execution : replayed.entrySet()) {
             for (StateChange change : execution.getValue()) {
                 if (!ProjectState.POM_FILE.equals(change.kind())) {
@@ -139,15 +129,17 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 String says = ProjectState.versionOf(pom);
                 if (says != null && !says.contains("${") && !says.equals(project.getVersion())) {
                     String goal = execution.getKey().split("@", 2)[0];
-                    throw new Resolution.Refused("version-mapping", "the POM " + execution.getKey() + " set for "
-                            + id(project) + ", " + pom.getName() + ", says version " + says + ", and the project is at "
-                            + project.getVersion() + ": a build at another version wrote it, and it would be published "
-                            + "as this one's. " + (from == null ? "Bind the goal at a phase this build runs"
-                            : "Run the goal again in this build (-Dmojoio.rerun=" + goal + "), or bind it at " + from
-                            + " or later") + ", so that it writes the POM in this build.");
+                    throw refused(project, "the POM " + execution.getKey() + " set for " + id(project) + ", "
+                            + pom.getName() + ", says version " + says + ", and the project is at " + project.getVersion()
+                            + ": a build at another version wrote it, and it would be published as this one's. Run the "
+                            + "goal again in this build (-Dmojoio.rerun=" + goal + " where mojoio.from leaves it out).");
                 }
             }
         }
+    }
+
+    private static LifecycleExecutionException refused(MavenProject project, String message) {
+        return new LifecycleExecutionException(new Resolution.Refused("version-mapping", message).getMessage(), project);
     }
 
     /**
@@ -201,11 +193,10 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
      * {@code omitted}, and have neither run nor been replayed in this build, through the last phase of the
      * executions Maven gave ({@code given}), those left out of the plan among them. Maven 3 calls the
      * strategy once per project; Maven 4's concurrent builder once per lifecycle step, with partial plans,
-     * so later calls replay what the later steps need. Returns what this call replayed, per execution identity.
+     * so later calls replay what the later steps need.
      */
-    private Map<String, List<StateChange>> replayOwn(MavenSession session, MavenProject project,
-                                                     List<MojoExecution> given, List<MojoExecution> plan,
-                                                     Set<String> omitted, PathNormalizer normalizer) {
+    private void replayOwn(MavenSession session, MavenProject project, List<MojoExecution> given,
+                           List<MojoExecution> plan, Set<String> omitted, PathNormalizer normalizer) {
         Map<String, List<StateChange>> applied = applied(session, project);
         Set<String> ran = executed(session, project);
         // State of phases after the last one in the plan is not this invocation's business. In a shared
@@ -220,13 +211,11 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
             last = Math.max(last, index);
         }
         int through = known ? last : Integer.MAX_VALUE;
-        Map<String, List<StateChange>> replayed = StateFiles.replayPending(project, plan, normalizer, state -> {
+        applied.putAll(StateFiles.replayPending(project, plan, normalizer, state -> {
             String identity = StateFiles.identity(state.execution());
             return !applied.containsKey(identity) && !ran.contains(identity) && !omitted.contains(identity)
                     && (state.phase() == null || LifecycleModel.EXECUTION_ORDER.indexOf(state.phase()) <= through);
-        });
-        applied.putAll(replayed);
-        return replayed;
+        }));
     }
 
     /**

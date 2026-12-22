@@ -113,9 +113,8 @@ final class UpstreamState {
 
     /**
      * The plugins built in this reactor that a project of the build uses, as build plugins or their
-     * dependencies, with the reactor projects they depend on, that are not selected themselves. Read from
-     * the models: Maven 3 plans every project of the build, those that run nothing among them, before it
-     * has a plan.
+     * dependencies, with the reactor projects they depend on, that are not selected themselves. Of every
+     * project, those that run nothing among them: Maven 3 plans them all.
      */
     static Set<MavenProject> reactorPlugins(MavenSession session, MojoIoConfig config) {
         Set<String> used = new HashSet<>();

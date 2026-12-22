@@ -32,13 +32,6 @@ class MojoIoConfigTest {
         assertFalse(config.reruns("com.example", "flatten-maven-plugin", "flatten"));
     }
 
-    @Test
-    void noGoalRunsAgainUnlessNamed() {
-        MojoIoConfig config = config("mojoio.from", "prepare-package");
-        assertEquals(Set.of(), config.rerun());
-        assertFalse(config.reruns("org.codehaus.mojo", "flatten-maven-plugin", "flatten"));
-    }
-
     /** A goal named by a prefix, or with its version, is no goal Maven's executions are matched by. */
     @Test
     void aGoalToRunAgainNamedOtherwiseIsRefused() {

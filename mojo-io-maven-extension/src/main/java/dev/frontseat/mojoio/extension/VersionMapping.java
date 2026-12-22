@@ -132,8 +132,8 @@ final class VersionMapping {
     private static volatile VersionMapping current;
 
     /**
-     * What {@link #fileOf} answered in this session. Maven says of every version of every project's effective model
-     * where it read it, so a few files are asked for hundreds of thousands of times in a large reactor.
+     * What {@link #fileOf} answered in this session: it is asked for each version of each effective model, hundreds of
+     * thousands of times for a few files in a large reactor. Like {@link #current}, one session's at a time.
      */
     private static final Map<String, Path> FILES = new ConcurrentHashMap<>();
 
@@ -233,12 +233,6 @@ final class VersionMapping {
         return added.getOrDefault(real(file), List.of());
     }
 
-    private static boolean isReleased(Project project, Map<Path, String> versions, Map<Path, String> released) {
-        Map.Entry<Path, String> moved = deepest(versions, project.pom().getParent());
-        Map.Entry<Path, String> kept = deepest(released, project.pom().getParent());
-        return kept != null && (moved == null || kept.getKey().getNameCount() > moved.getKey().getNameCount());
-    }
-
     /**
      * Decides the places of every POM of {@code projects}, the reactor as Maven read it as written. A project's
      * directory is mapped by the deepest of {@code versions} and {@code released} that holds its POM: one of
@@ -268,10 +262,10 @@ final class VersionMapping {
         Map<String, String> targets = new HashMap<>(of);
         Map<Path, String> moving = new LinkedHashMap<>();
         for (Project project : projects) {
-            boolean isReleased = isReleased(project, versions, released);
             Map.Entry<Path, String> moved = deepest(versions, project.pom().getParent());
-            String to = isReleased ? deepest(released, project.pom().getParent()).getValue()
-                    : moved == null ? null : moved.getValue();
+            Map.Entry<Path, String> kept = deepest(released, project.pom().getParent());
+            boolean isReleased = kept != null && (moved == null || kept.getKey().getNameCount() > moved.getKey().getNameCount());
+            String to = isReleased ? kept.getValue() : moved == null ? null : moved.getValue();
             if (to == null) {
                 continue;
             }

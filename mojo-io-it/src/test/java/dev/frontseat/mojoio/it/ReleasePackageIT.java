@@ -352,8 +352,7 @@ class ReleasePackageIT {
         assertTrue(refused.log().contains("[mojo-io] REFUSED version-mapping: the POM "
                 + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for com.example.release:lib, "
                 + ".flattened-pom.xml, says version 0.0.0, and the project is at 1.4.0"), refused.log());
-        assertTrue(refused.log().contains("Run the goal again in this build (-Dmojoio.rerun=" + FLATTEN + "), or bind "
-                + "it at generate-test-sources or later, so that it writes the POM in this build."), refused.log());
+        assertTrue(refused.log().contains("Run the goal again in this build (-Dmojoio.rerun=" + FLATTEN), refused.log());
         assertFalse(ran(refused, "jar"), refused.log());
         assertFalse(Files.exists(staged));
         // The same build, with no mapping, replays the POM as it did: it is the POM of that version.

@@ -23,10 +23,10 @@ import org.eclipse.aether.DefaultRepositorySystemSession;
 
 /**
  * At the start of the session: decides where a release's versions are mapped ({@link VersionMapping}).
- * Once the projects are read: refuses what a release or a fetch cannot hold, and replays the plugins the
- * reactor builds that a task uses, before Maven plans it. At the end: makes what a fetch left the same
- * each time ({@link FetchedRepository}), and checks that a build restricted with
- * {@code mojoio.only} really built the projects it names.
+ * Once the projects are read: refuses what a release or a fetch cannot hold, and replays the reactor's own
+ * plugins that a task uses. At the end: makes what a fetch left the same each time
+ * ({@link FetchedRepository}), and checks that a build restricted with {@code mojoio.only} really built the
+ * projects it names.
  */
 @Named("mojo-io")
 @Singleton
@@ -345,10 +345,10 @@ public class MojoIoLifecycleParticipant extends AbstractMavenLifecycleParticipan
     /**
      * A release's versions: a POM read without its places, and a project released at a version that is no
      * SNAPSHOT that names one, are refused by name; each mapped POM is written and made its project's file
-     * ({@link VersionMapping#projectsRead}). A task ({@code mojoio.only}): the plugins the reactor builds
-     * that it uses are replayed before Maven plans it. Resolving for a fetch: a repository the fetch does not name for
-     * itself, a plugin with no version, and a project Tycho builds that a fetch cannot ask Tycho for, are
-     * refused before anything is resolved.
+     * ({@link VersionMapping#projectsRead}). A task ({@code mojoio.only}): the reactor's own plugins that its
+     * projects use are replayed before Maven plans it. Resolving for a fetch: a repository the fetch does not
+     * name for itself, a plugin with no version, and a project Tycho builds that a fetch cannot ask Tycho for,
+     * are refused before anything is resolved.
      */
     @Override
     public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
