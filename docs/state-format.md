@@ -63,8 +63,9 @@ hash of (`retained-file`).
 - **Own state:** the state of every recorded execution of the project that doesn't run in this build
   and hasn't run in it, through the last phase of the executions Maven runs it with (all of it if a
   phase of them is unknown). Compiling doesn't replay what packaging recorded. An execution bound
-  before `mojoio.from` is replayed instead of run; one `mojoio.omit` names is neither run nor
-  replayed. Executions that run record their own state.
+  before `mojoio.from` is replayed instead of run, unless `mojoio.rerun` names its goal: then it runs,
+  after the others are replayed, and records its state anew. One `mojoio.omit` names is neither run
+  nor replayed. Executions that run record their own state.
 - **Upstream state with `mojoio.only`:** the projects that aren't selected run nothing. Their state is
   replayed when a selected project starts, and only **through the phase that project's mojos need them
   at**, by the same rules as the model's `upstream` (docs/model.md):

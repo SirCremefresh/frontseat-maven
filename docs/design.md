@@ -36,10 +36,17 @@ injected.
 - **A task** (`-pl <id>,<upstream> -am -Dmojoio.only=<id> [-Dmojoio.from=<phase>] [-Dmojoio.omit=…]
   <phase>`): projects not selected run nothing. The selected project first replays the recorded state
   of its upstream projects and of its own executions that do not run (those bound before
-  `mojoio.from` among them), then each execution runs. `ProjectState` is snapshotted around it, and
-  the diff is written to the execution's state file. What is predicted from the model is checked
+  `mojoio.from` among them, but for the goals `mojoio.rerun` names), then each execution runs.
+  `ProjectState` is snapshotted around it, and the diff is written to the execution's state file. What is predicted from the model is checked
   then: the main artifact's path (`mojoio.artifact.expect`) is said by name where Maven made it
   elsewhere.
+- **A release slice** (a task with `mojoio.versions`, `mojoio.released`, `mojoio.rerun` and
+  `deploy -DaltDeploymentRepository=local::file:<directory>`): the task of a project a tool built and keeps at
+  another version, run at the release's versions from where the project is packed. The mapping is Maven's
+  model from the start of the session; the state replayed is the kept build's, and holds no version but in the
+  files it names. The goals bound before `mojoio.from` that write the version are run again, by name; a POM a
+  replayed execution set that says another version is refused
+  ([Releasing a build kept at another version](../README.md#releasing-a-build-kept-at-another-version)).
 
 - **A build that stops** (`-Dmojoio.defer=<goals that need a key>`): each project stops before its first
   execution of such a goal, of a goal whose effects cannot be recorded (Maven's install and deploy, which hand

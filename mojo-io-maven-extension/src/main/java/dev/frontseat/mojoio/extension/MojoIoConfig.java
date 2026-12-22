@@ -39,6 +39,12 @@ import org.apache.maven.project.MavenProject;
  *       replayed, as an earlier run of the project left it.</li>
  *   <li>{@code mojoio.omit} (default unset): comma-separated {@code groupId:artifactId:goal}; executions of
  *       those goals are not run (a build that runs no test leaves out the goals that run them).</li>
+ *   <li>{@code mojoio.rerun} (default unset): comma-separated {@code groupId:artifactId:goal}; an execution of
+ *       one of those goals that {@code mojoio.from} would leave to its recorded state runs instead, and its state
+ *       is recorded anew: what a goal bound before the phase writes of the project's version (a flattened POM,
+ *       build information, a filtered resource) is written again by a task that runs at other versions
+ *       ({@code mojoio.versions}). With no {@code mojoio.from}, and for a goal bound at that phase or later, it
+ *       changes nothing: the execution runs as it would.</li>
  *   <li>{@code mojoio.artifact.expect} (default unset): where a tool expects the main artifact of the one
  *       project whose mojos run; once the build has passed, mojo-io says by name where Maven made it
  *       elsewhere, and fails nothing.</li>
@@ -85,6 +91,7 @@ import org.apache.maven.project.MavenProject;
  * </ul>
  */
 public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> only, String from, Set<String> omit,
+                           Set<String> rerun,
                            Path artifactExpect, String releaseVersion,
                            Set<String> releaseUnserved, Path releaseArtifact, Path releasePom,
                            Map<Path, String> versions, Map<Path, String> released, Map<String, String> versionsOf,
@@ -125,6 +132,14 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
         return omit.contains(groupId + ":" + artifactId + ":" + goal);
     }
 
+    /**
+     * Whether an execution of {@code groupId:artifactId:goal} runs where {@code mojoio.from} would leave it to its
+     * recorded state ({@code mojoio.rerun}).
+     */
+    public boolean reruns(String groupId, String artifactId, String goal) {
+        return rerun.contains(groupId + ":" + artifactId + ":" + goal);
+    }
+
     public static MojoIoConfig from(MavenSession session) {
         Path base = session.getRequest().getBaseDirectory() == null ? Paths.get("")
                 : Paths.get(session.getRequest().getBaseDirectory());
@@ -150,6 +165,7 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
                 new TreeSet<>(list(get(user, system, "mojoio.only", ""))),
                 get(user, system, "mojoio.from", null),
                 new TreeSet<>(list(get(user, system, "mojoio.omit", ""))),
+                goals("mojoio.rerun", get(user, system, "mojoio.rerun", "")),
                 path(base, get(user, system, "mojoio.artifact.expect", null)),
                 get(user, system, "mojoio.release.version", null),
                 new TreeSet<>(list(get(user, system, "mojoio.release.unserved", ""))),

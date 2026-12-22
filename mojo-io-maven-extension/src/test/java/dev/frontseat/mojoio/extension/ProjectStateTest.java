@@ -190,12 +190,17 @@ class ProjectStateTest {
         assertTrue(own.getMessage().startsWith("[mojo-io] REFUSED version-mapping: the POM "
                 + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for g:a, .flattened-pom.xml, says version "
                 + "0.0.0, and the project is at 2.0.0"), own.getMessage());
-        assertTrue(own.getMessage().contains("Bind the goal at generate-test-sources or later"), own.getMessage());
+        assertTrue(own.getMessage().contains("Run the goal again in this build "
+                + "(-Dmojoio.rerun=org.codehaus.mojo:flatten-maven-plugin:flatten), or bind it at generate-test-sources "
+                + "or later, so that it writes the POM in this build."), own.getMessage());
 
         java.nio.file.Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion><parent><groupId>g</groupId>"
                 + "<artifactId>p</artifactId><version>0.0.0</version></parent><artifactId>a</artifactId></project>");
-        org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
+        Resolution.Refused parents = org.junit.jupiter.api.Assertions.assertThrows(Resolution.Refused.class,
                 () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null));
+        // With no phase to run from, no execution is left to its state for being bound before one.
+        assertTrue(parents.getMessage().endsWith("Bind the goal at a phase this build runs, so that it writes the POM "
+                + "in this build."), parents.getMessage());
 
         java.nio.file.Files.writeString(pom, head + "<version>2.0.0</version></project>");
         MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here, null);

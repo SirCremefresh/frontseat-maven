@@ -29,9 +29,9 @@ import org.junit.jupiter.api.Test;
  * what a build tool built and kept at {@code 0.0.0}: each released project, in the order they depend on each
  * other, runs {@code -Dmojoio.only=<id> -Dmojoio.from=<cut>} with the mapping, over the state the build at
  * {@code 0.0.0} recorded. Nothing is compiled again. What is written from the cut on says the release's version;
- * what was written before it says {@code 0.0.0} unless the project binds it at the cut or later (the fixture's
- * profile {@code late}). With it bound so, what the slices deploy is, byte for byte, what one ordinary build of
- * the reactor with the same mapping deploys.
+ * what was written before it says {@code 0.0.0} unless its goal is named to run again ({@code mojoio.rerun}) or
+ * the project binds it at the cut or later (the fixture's profile {@code late}). With either, what the slices
+ * deploy is, byte for byte, what one ordinary build of the reactor with the same mapping deploys.
  */
 class ReleasePackageIT {
 
@@ -41,6 +41,14 @@ class ReleasePackageIT {
     /** lib and app are released at versions of their own; base is not, and was last released at 1.2.0. */
     private static final List<String> MAPPING = List.of("-Dmojoio.versions=lib=1.4.0,app=2.0.0",
             "-Dmojoio.released=base=1.2.0");
+    private static final String FLATTEN = "org.codehaus.mojo:flatten-maven-plugin:flatten";
+    /**
+     * The goals bound before either cut that write the version, named to run again: flatten's POM, Spring Boot's
+     * build-info.properties, the filtering of resources.
+     */
+    private static final String RERUN = "-Dmojoio.rerun=" + FLATTEN
+            + ",org.springframework.boot:spring-boot-maven-plugin:build-info"
+            + ",org.apache.maven.plugins:maven-resources-plugin:resources";
     /** What says the version is bound where a project is packed, or there once more. */
     private static final String LATE = "-Plate";
 
@@ -103,16 +111,18 @@ class ReleasePackageIT {
 
     /**
      * The build at {@code 0.0.0} as a tool makes it (each project through {@code last}), released from {@code cut}
-     * with what says the version bound late: no compiler execution of the main classes runs, no class file of
-     * theirs is touched, and what is deployed is what the reference deploys, byte for byte.
+     * with what says the version named to run again or, given {@code flags}, as they bind it: no compiler execution
+     * of the main classes runs, no class file of theirs is touched, and what is deployed is what the reference
+     * deploys, byte for byte.
      */
-    private static void releasedAsOneBuildDeploys(String name, String last, String cut) throws IOException {
-        Path released = earlierRelease(name, LATE);
+    private static List<MavenBuild.Result> releasedAsOneBuildDeploys(String name, String last, String cut,
+                                                                     String... flags) throws IOException {
+        Path released = earlierRelease(name, flags);
         Path expected = MavenBuild.emptyDir(TEST, name + "-reference-staged");
-        reference(name, released, expected, MAPPING, "lib,app", LATE);
+        reference(name, released, expected, MAPPING, "lib,app", flags);
         assertSaysItsVersions(expected);
 
-        MavenBuild build = builtAtZero(name, released, last, LATE);
+        MavenBuild build = builtAtZero(name, released, last, flags);
         // A test sees what it sees today: build-info and the filtered resource, at 0.0.0.
         assertTrue(Files.readString(build.dir().resolve("app/target/classes/META-INF/build-info.properties"))
                 .contains("build.version=0.0.0"));
@@ -123,7 +133,7 @@ class ReleasePackageIT {
 
         Path staged = MavenBuild.emptyDir(TEST, name + "-staged");
         List<MavenBuild.Result> slices = release(build, cut, MAPPING, LIB_THEN_APP,
-                new String[] {"deploy", deployTo(staged)}, LATE);
+                new String[] {"deploy", deployTo(staged)}, flags.length == 0 ? new String[] {RERUN} : flags);
 
         for (MavenBuild.Result slice : slices) {
             assertFalse(ran(slice, "compile"), slice.log());
@@ -134,30 +144,66 @@ class ReleasePackageIT {
         }
         assertEquals(classes, mainClasses(build.dir()));
         assertSameFiles(expected, staged);
+        return slices;
+    }
+
+    /**
+     * The POMs as consumers have them (flatten at process-resources, build-info at its own phase, resources
+     * filtered where they always are), released with the three goals named to run again: each runs in the slice of
+     * the project it is bound in, of that project alone, although bound before the cut.
+     */
+    private static void releasedByRunningAgainWhatSaysTheVersion(String name, String last, String cut)
+            throws IOException {
+        List<MavenBuild.Result> slices = releasedAsOneBuildDeploys(name, last, cut);
+        MavenBuild.Result lib = slices.get(0);
+        MavenBuild.Result app = slices.get(1);
+        for (MavenBuild.Result slice : slices) {
+            assertTrue(slice.log().contains("[mojo-io] RERUN flatten-maven-plugin:flatten@flatten bound before " + cut
+                    + ": run again (mojoio.rerun)"), slice.log());
+            assertTrue(slice.log().contains("[mojo-io] RERUN maven-resources-plugin:resources@default-resources bound "
+                    + "before " + cut + ": run again (mojoio.rerun)"), slice.log());
+        }
+        assertTrue(app.log().contains("[mojo-io] RERUN spring-boot-maven-plugin:build-info@build-info bound before " + cut
+                + ": run again (mojoio.rerun)"), app.log());
+        assertTrue(ran(lib, "flatten", "lib") && ran(lib, "resources", "lib"), lib.log());
+        assertTrue(ran(app, "flatten", "app") && ran(app, "resources", "app") && ran(app, "build-info", "app"), app.log());
+        // lib, which app's slice only reads, runs nothing in it.
+        assertFalse(Pattern.compile("--- .* @ lib ---").matcher(app.log()).find(), app.log());
     }
 
     /** Forge builds each project through package, and releases it from where Frontseat's package starts. */
     @Test
     void aBuildThroughPackageIsReleasedFromItsTestSources() throws IOException {
-        releasedAsOneBuildDeploys("package-test-sources", "package", "generate-test-sources");
+        releasedByRunningAgainWhatSaysTheVersion("package-test-sources", "package", "generate-test-sources");
     }
 
     /** Forge builds each project through package, and releases it from where a project is packed. */
     @Test
     void aBuildThroughPackageIsReleasedFromWhereItIsPacked() throws IOException {
-        releasedAsOneBuildDeploys("package-prepare-package", "package", "prepare-package");
+        releasedByRunningAgainWhatSaysTheVersion("package-prepare-package", "package", "prepare-package");
     }
 
     /** Frontseat compiles each project, and its package, from the test sources on, is the release. */
     @Test
     void aBuildThroughItsClassesIsReleasedFromItsTestSources() throws IOException {
-        releasedAsOneBuildDeploys("classes-test-sources", "process-classes", "generate-test-sources");
+        releasedByRunningAgainWhatSaysTheVersion("classes-test-sources", "process-classes", "generate-test-sources");
     }
 
     /** Frontseat compiles each project, and it is released from where a project is packed: no test is compiled. */
     @Test
     void aBuildThroughItsClassesIsReleasedFromWhereItIsPacked() throws IOException {
-        releasedAsOneBuildDeploys("classes-prepare-package", "process-classes", "prepare-package");
+        releasedByRunningAgainWhatSaysTheVersion("classes-prepare-package", "process-classes", "prepare-package");
+    }
+
+    /**
+     * A project that binds what says its version where it is packed (flatten there, build-info and the filtering
+     * of resources there once more) is released with no goal named: all of it runs in the slice as it is.
+     */
+    @Test
+    void whatIsBoundWhereAProjectIsPackedNeedsNoGoalRunAgain() throws IOException {
+        for (MavenBuild.Result slice : releasedAsOneBuildDeploys("bound-late", "package", "prepare-package", LATE)) {
+            assertFalse(slice.log().contains("[mojo-io] RERUN"), slice.log());
+        }
     }
 
     /**
@@ -167,18 +213,30 @@ class ReleasePackageIT {
     @Test
     void aReleaseThatEndsPackagedLeavesTheFilesOfOneBuild() throws IOException {
         String name = "ends-packaged";
-        Path released = earlierRelease(name, LATE);
+        Path released = earlierRelease(name);
         MavenBuild reference = reference(name, released, MavenBuild.emptyDir(TEST, name + "-reference-staged"), MAPPING,
-                "lib,app", LATE);
-        MavenBuild build = builtAtZero(name, released, "package", LATE);
-        release(build, "prepare-package", MAPPING, LIB_THEN_APP, new String[] {"package"}, LATE);
-        for (String file : List.of("lib/target/lib-1.4.0.jar", "lib/target/lib-1.4.0-sources.jar", "lib/.flattened-pom.xml",
-                "app/target/app-2.0.0.jar", "app/target/app-2.0.0-sources.jar", "app/.flattened-pom.xml")) {
+                "lib,app");
+        MavenBuild build = builtAtZero(name, released, "package");
+        release(build, "prepare-package", MAPPING, LIB_THEN_APP, new String[] {"package"}, RERUN);
+        List<String> files = List.of("lib/target/lib-1.4.0.jar", "lib/target/lib-1.4.0-sources.jar",
+                "lib/.flattened-pom.xml", "app/target/app-2.0.0.jar", "app/target/app-2.0.0-sources.jar",
+                "app/.flattened-pom.xml");
+        for (String file : files) {
             assertArrayEquals(Files.readAllBytes(reference.dir().resolve(file)),
                     Files.readAllBytes(build.dir().resolve(file)), file);
         }
         // What the build at 0.0.0 packed is still there: a tool takes the release's files by their names.
         assertTrue(Files.isRegularFile(build.dir().resolve("app/target/app-0.0.0.jar")));
+
+        // A goal run again recorded its state anew: the same slice with no goal named replays the POM flatten
+        // wrote at the release's version, and packs the same jar.
+        MavenBuild.Result replayed = release(build, "prepare-package", MAPPING, LIB_THEN_APP.subList(0, 1),
+                new String[] {"package"}).get(0);
+        assertTrue(replayed.log().contains("[mojo-io] FROM  flatten-maven-plugin:flatten@flatten bound before "
+                + "prepare-package: replayed"), replayed.log());
+        assertFalse(ran(replayed, "flatten", "lib"), replayed.log());
+        assertArrayEquals(Files.readAllBytes(reference.dir().resolve(files.get(0))),
+                Files.readAllBytes(build.dir().resolve(files.get(0))));
     }
 
     /**
@@ -190,37 +248,39 @@ class ReleasePackageIT {
         String name = "kept-parent";
         String kept = "-Dflatten.mode=resolveCiFriendliesOnly";
         List<String> mapping = List.of("-Dmojoio.versions=.=3.0.0,lib=1.4.0,app=2.0.0", "-Dmojoio.released=base=1.2.0");
-        Path released = earlierRelease(name, LATE, kept);
+        Path released = earlierRelease(name, kept);
         Path expected = MavenBuild.emptyDir(TEST, name + "-reference-staged");
         // All but base: named with its modules' parent, Maven 4 would select base with it.
-        reference(name, released, expected, mapping, "!base", LATE, kept);
+        reference(name, released, expected, mapping, "!base", kept);
         String app = Files.readString(expected.resolve(GROUP).resolve("app/2.0.0/app-2.0.0.pom"));
         assertTrue(Pattern.compile("<parent>.*<artifactId>parent</artifactId>\\s*<version>3\\.0\\.0</version>.*</parent>"
                 + ".*<artifactId>app</artifactId>\\s*<version>2\\.0\\.0</version>", Pattern.DOTALL).matcher(app).find(), app);
 
-        MavenBuild build = builtAtZero(name, released, "package", LATE, kept);
+        MavenBuild build = builtAtZero(name, released, "package", kept);
         Path staged = MavenBuild.emptyDir(TEST, name + "-staged");
         release(build, "prepare-package", mapping, List.of(new String[] {".", "parent"}, new String[] {"lib", "lib"},
-                new String[] {"app", "app"}), new String[] {"deploy", deployTo(staged)}, LATE, kept);
+                new String[] {"app", "app"}), new String[] {"deploy", deployTo(staged)}, RERUN, kept);
         assertTrue(Files.isRegularFile(staged.resolve(GROUP).resolve("parent/3.0.0/parent-3.0.0.pom")));
         assertSameFiles(expected, staged);
     }
 
     /**
-     * With flatten alone bound where a project is packed, what else was written before the cut says the version it
-     * was built at: Spring Boot's build-info.properties and a filtered resource, in the project's own jar and in
-     * the jar of it another nests. What is written as a project is packed says the release's: the files' names,
-     * the manifest, pom.properties and the POM beside it, the POM published, the names of nested jars.
+     * With flatten alone named to run again, what else was written before the cut says the version it was built
+     * at: Spring Boot's build-info.properties and a filtered resource, in the project's own jar and in the jar of
+     * it another nests. What flatten writes, and what is written as a project is packed, says the release's: the
+     * POM published and the POM in the jar, the files' names, the manifest, pom.properties, the names of nested
+     * jars.
      */
     @Test
-    void whatIsWrittenBeforeTheCutSaysTheVersionItWasBuiltAt() throws IOException {
+    void whatIsWrittenBeforeTheCutAndNotRunAgainSaysTheVersionItWasBuiltAt() throws IOException {
         String name = "early";
-        String flattenLate = "-Dflatten.phase=prepare-package";
-        Path released = earlierRelease(name, flattenLate);
-        MavenBuild build = builtAtZero(name, released, "package", flattenLate);
+        Path released = earlierRelease(name);
+        MavenBuild build = builtAtZero(name, released, "package");
         Path staged = MavenBuild.emptyDir(TEST, name + "-staged");
-        release(build, "generate-test-sources", MAPPING, LIB_THEN_APP, new String[] {"deploy", deployTo(staged)},
-                flattenLate);
+        for (MavenBuild.Result slice : release(build, "generate-test-sources", MAPPING, LIB_THEN_APP,
+                new String[] {"deploy", deployTo(staged)}, "-Dmojoio.rerun=" + FLATTEN)) {
+            assertFalse(ran(slice, "build-info") || ran(slice, "resources"), slice.log());
+        }
 
         Path group = staged.resolve(GROUP);
         Path app = group.resolve("app/2.0.0/app-2.0.0.jar");
@@ -246,9 +306,9 @@ class ReleasePackageIT {
     }
 
     /**
-     * flatten bound before the cut, as it is bound today: the POM it wrote at {@code 0.0.0} is the project's
+     * flatten bound before the cut and not named to run again: the POM it wrote at {@code 0.0.0} is the project's
      * again once its state is replayed, and would be deployed as the POM of the release. The slice is refused by
-     * name before anything of the project runs, and nothing is deployed.
+     * name, which says the goal to run again, before anything of the project runs, and nothing is deployed.
      */
     @Test
     void aPomWrittenBeforeTheCutAtAnotherVersionIsRefused() throws IOException {
@@ -264,6 +324,8 @@ class ReleasePackageIT {
         assertTrue(refused.log().contains("[mojo-io] REFUSED version-mapping: the POM "
                 + "org.codehaus.mojo:flatten-maven-plugin:flatten@flatten set for com.example.release:lib, "
                 + ".flattened-pom.xml, says version 0.0.0, and the project is at 1.4.0"), refused.log());
+        assertTrue(refused.log().contains("Run the goal again in this build (-Dmojoio.rerun=" + FLATTEN + "), or bind "
+                + "it at generate-test-sources or later, so that it writes the POM in this build."), refused.log());
         assertFalse(ran(refused, "jar"), refused.log());
         assertFalse(Files.exists(staged));
         // The same build, with no mapping, replays the POM as it did: it is the POM of that version.
@@ -345,6 +407,12 @@ class ReleasePackageIT {
     /** A mojo Maven ran, by the banner it logs as it starts one: {@code --- compiler:3.13.0:compile (…) @ lib ---}. */
     private static boolean ran(MavenBuild.Result result, String goal) {
         return Pattern.compile("--- [\\w.-]+:[\\w.-]+:" + Pattern.quote(goal) + " \\([^)]*\\) @ ").matcher(result.log()).find();
+    }
+
+    /** As above, in the project {@code project}. */
+    private static boolean ran(MavenBuild.Result result, String goal, String project) {
+        return Pattern.compile("--- [\\w.-]+:[\\w.-]+:" + Pattern.quote(goal) + " \\([^)]*\\) @ " + project + " ---")
+                .matcher(result.log()).find();
     }
 
     private static String deployTo(Path repository) {

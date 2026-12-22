@@ -8,8 +8,8 @@
   POM, Spring Boot's build-info.properties, a filtered resource. What is written as it is packed: the jar's name,
   its manifest, pom.properties and the POM beside it, the sources jar, the jars a Spring Boot archive nests.
 
-  The profile `late` binds what says the version late, to prepare-package: flatten there instead, build-info
-  and the filtering of resources there once more.
+  A release names the three goals of the first kind to run again (mojoio.rerun). The profile `late` binds them
+  late instead, to prepare-package: flatten there, build-info and the filtering of resources there once more.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>

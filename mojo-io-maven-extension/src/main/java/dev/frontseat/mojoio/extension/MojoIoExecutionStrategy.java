@@ -29,7 +29,8 @@ import org.slf4j.LoggerFactory;
  *
  * <ol>
  *   <li>a project {@code mojoio.only} does not select: run nothing;</li>
- *   <li>otherwise leave out what {@code mojoio.from} and {@code mojoio.omit} leave out, and where the project
+ *   <li>otherwise leave out what {@code mojoio.from} (but for the goals {@code mojoio.rerun} names) and
+ *       {@code mojoio.omit} leave out, and where the project
  *       stops ({@link Stops}) everything from there, replay the recorded state of what does not run in this build
  *       (upstream projects, and the project's own executions outside what runs), as far as what runs needs it,
  *       then run each execution and record what it changed in the project;</li>
@@ -125,11 +126,17 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 StateFiles.forget(project, m);
                 LOG.info(PREFIX + "DEFER {}:{}@{} left to the session that continues {}", m.getArtifactId(),
                         m.getGoal(), m.getExecutionId(), project.getArtifactId());
-            } else if (before(m, config.from())) {
+            } else if (!before(m, config.from())) {
+                plan.add(m);
+            } else if (config.reruns(m.getGroupId(), m.getArtifactId(), m.getGoal())) {
+                // Run in the order Maven gave, ahead of what the phase starts with, once the state of the
+                // executions left out is replayed; its own recorded state is not, and is recorded anew.
+                LOG.info(PREFIX + "RERUN {}:{}@{} bound before {}: run again (mojoio.rerun)", m.getArtifactId(),
+                        m.getGoal(), m.getExecutionId(), config.from());
+                plan.add(m);
+            } else {
                 LOG.info(PREFIX + "FROM  {}:{}@{} bound before {}: replayed", m.getArtifactId(), m.getGoal(),
                         m.getExecutionId(), config.from());
-            } else {
-                plan.add(m);
             }
         }
         PathNormalizer normalizer = normalizer(session, project);
@@ -155,8 +162,9 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
      * A release's versions ({@link VersionMapping}) over what a build at other versions recorded: the POM a
      * replayed execution set as the project's (flatten's, shade's dependency-reduced POM) is the file that build
      * wrote, at its versions, and would be installed and deployed as the mapped project's. Refused by name where
-     * it says another version than the project is at. An execution that runs in this build writes its POM again,
-     * and is not replayed; a version the file says by an expression is not known here, and is let through.
+     * it says another version than the project is at. An execution that runs in this build ({@code mojoio.rerun},
+     * where it is bound before {@code mojoio.from}) writes its POM again, and is not replayed; a version the file
+     * says by an expression is not known here, and is let through.
      */
     static void pomOfItsVersion(MavenProject project, Map<String, List<StateChange>> replayed,
                                 PathNormalizer normalizer, String from) {
@@ -168,11 +176,13 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 java.io.File pom = new java.io.File(normalizer.denormalize(change.value()));
                 String says = ProjectState.versionOf(pom);
                 if (says != null && !says.contains("${") && !says.equals(project.getVersion())) {
+                    String goal = execution.getKey().split("@", 2)[0];
                     throw new Resolution.Refused("version-mapping", "the POM " + execution.getKey() + " set for "
                             + id(project) + ", " + pom.getName() + ", says version " + says + ", and the project is at "
                             + project.getVersion() + ": a build at another version wrote it, and it would be published "
-                            + "as this one's. Bind the goal at " + (from == null ? "a phase this build runs" : from)
-                            + " or later, so that it writes the POM in this build.");
+                            + "as this one's. " + (from == null ? "Bind the goal at a phase this build runs"
+                            : "Run the goal again in this build (-Dmojoio.rerun=" + goal + "), or bind it at " + from
+                            + " or later") + ", so that it writes the POM in this build.");
                 }
             }
         }
