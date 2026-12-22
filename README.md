@@ -195,11 +195,13 @@ What the tool must get right:
 - **The build directories are the release's afterwards.** A goal run again writes where it wrote before, at the
   release's version, its state included: hand them to no later task.
 
+A goal bound before `mojoio.from` whose recorded state cannot be replayed (it added a resource directory, for example)
+runs again without being named, as the release would lack what it did; name it in `mojoio.omit` where only tests need
+it.
+
 What was made before `mojoio.from` and is not run again keeps the version it was built at: a version compiled into
-classes, a generated document. Two cases are refused by name (`version-mapping`), saying the goal to run again: a
-POM a replayed goal set for the project that says another version than the project is at, and a goal whose recorded
-state cannot be replayed, whose changes would be missing from the release (omit it if only tests need them). Nothing
-else of this is detected.
+classes, a generated document. One case is refused by name (`version-mapping`), saying the goal to run again: a POM a
+replayed goal set for the project that says another version than the project is at. Nothing else of this is detected.
 
 Also possible:
 

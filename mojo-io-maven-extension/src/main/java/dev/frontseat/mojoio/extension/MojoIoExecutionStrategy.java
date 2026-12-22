@@ -82,21 +82,18 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                         m.getExecutionId());
             } else if (!before(m, config.from())) {
                 plan.add(m);
-            } else if (config.reruns(m.getGroupId(), m.getArtifactId(), m.getGoal())) {
-                LOG.info(PREFIX + "RERUN {}:{}@{} bound before {}: run again (mojoio.rerun)", m.getArtifactId(),
-                        m.getGoal(), m.getExecutionId(), config.from());
-                plan.add(m);
             } else {
-                String unreplayable = config.maps() ? StateFiles.unreplayable(project, m, normalizer) : null;
-                if (unreplayable != null) {
-                    String goal = m.getGroupId() + ":" + m.getArtifactId() + ":" + m.getGoal();
-                    throw refused(project, "what " + goal + "@" + m.getExecutionId() + " did to " + id(project)
-                            + " cannot be replayed (" + unreplayable + "), and would be missing from the release. Run the "
-                            + "goal again in this build (-Dmojoio.rerun=" + goal + "), or leave it out where the release "
-                            + "needs nothing of it (-Dmojoio.omit=" + goal + ").");
+                // A release (a mapped build) runs again what it cannot replay: it would lack what that did.
+                String again = config.reruns(m.getGroupId(), m.getArtifactId(), m.getGoal()) ? "mojoio.rerun"
+                        : config.maps() ? StateFiles.unreplayable(project, m, normalizer) : null;
+                if (again != null) {
+                    LOG.info(PREFIX + "RERUN {}:{}@{} bound before {}: run again ({})", m.getArtifactId(), m.getGoal(),
+                            m.getExecutionId(), config.from(), again);
+                    plan.add(m);
+                } else {
+                    LOG.info(PREFIX + "FROM  {}:{}@{} bound before {}: replayed", m.getArtifactId(), m.getGoal(),
+                            m.getExecutionId(), config.from());
                 }
-                LOG.info(PREFIX + "FROM  {}:{}@{} bound before {}: replayed", m.getArtifactId(), m.getGoal(),
-                        m.getExecutionId(), config.from());
             }
         }
         if (!config.only().isEmpty()) {
@@ -129,17 +126,14 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                 String says = ProjectState.versionOf(pom);
                 if (says != null && !says.contains("${") && !says.equals(project.getVersion())) {
                     String goal = execution.getKey().split("@", 2)[0];
-                    throw refused(project, "the POM " + execution.getKey() + " set for " + id(project) + ", "
-                            + pom.getName() + ", says version " + says + ", and the project is at " + project.getVersion()
-                            + ": a build at another version wrote it, and it would be published as this one's. Run the "
-                            + "goal again in this build (-Dmojoio.rerun=" + goal + ").");
+                    throw new LifecycleExecutionException(new Resolution.Refused("version-mapping", "the POM "
+                            + execution.getKey() + " set for " + id(project) + ", " + pom.getName() + ", says version "
+                            + says + ", and the project is at " + project.getVersion() + ": a build at another version "
+                            + "wrote it, and it would be published as this one's. Run the goal again in this build "
+                            + "(-Dmojoio.rerun=" + goal + ").").getMessage(), project);
                 }
             }
         }
-    }
-
-    private static LifecycleExecutionException refused(MavenProject project, String message) {
-        return new LifecycleExecutionException(new Resolution.Refused("version-mapping", message).getMessage(), project);
     }
 
     /**

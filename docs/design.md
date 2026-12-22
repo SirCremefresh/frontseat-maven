@@ -41,8 +41,8 @@ injected.
 - **A release** (a task of every released project, with `mojoio.versions`, `mojoio.rerun` and
   `deploy -DaltDeploymentRepository=local::file:<directory>`): projects a tool built and keeps at another
   version are packed again at the release's. Maven's model has the mapped versions from the start of the
-  session; the state replayed is the kept build's. A replayed POM that says another version, and state that
-  cannot be replayed, are refused
+  session; the state replayed is the kept build's. What cannot be replayed runs again, and a replayed
+  POM that says another version is refused
   ([Releasing a build kept at another version](../README.md#releasing-a-build-kept-at-another-version)).
 
 ### What the build system owns

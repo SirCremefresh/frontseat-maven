@@ -159,14 +159,13 @@ class ReleasePackageIT {
     }
 
     /**
-     * A change of the project no state holds (build-helper's add-resource) is said by the build that records it. It
-     * would be missing from a release, which is refused by name, and passes with the goal named to run again. The
-     * control: with no mapping, the same run says it is not replayed, and passes.
+     * A change of the project no state holds (build-helper's add-resource) is said by the build that records it. A
+     * release would lack it, and runs the goal again without being told. The control: with no mapping, the same run
+     * says it is not replayed, and does not run it.
      */
     @Test
-    void aGoalWhoseStateCannotBeReplayedIsRefusedInARelease() {
+    void aGoalWhoseStateCannotBeReplayedRunsAgainInARelease() {
         MavenBuild build = MavenBuild.checkout("basic-multimodule", TEST, "unreplayable");
-        String goal = "org.codehaus.mojo:build-helper-maven-plugin:add-resource";
         String[] lib = {"package", "-Pmore-resources", "-pl", "lib-core", "-am", "-Dmojoio.only=lib-core", OMIT};
         MavenBuild.Result built = build.run(lib);
         assertTrue(built.log().contains("[mojo-io] INCOMPLETE org.codehaus.mojo:build-helper-maven-plugin:3.6.1:"
@@ -176,17 +175,11 @@ class ReleasePackageIT {
         MavenBuild.Result unmapped = build.run(with(lib, cut));
         assertTrue(unmapped.log().contains("[mojo-io] cannot replay org.codehaus.mojo:build-helper-maven-plugin:3.6.1:"
                 + "add-resource@more-resources for lib-core: execution changed project resources"), unmapped.log());
+        assertFalse(ran(unmapped, "add-resource", "lib-core"), unmapped.log());
 
-        String versions = "-Dmojoio.versions=.=2.0.0";
-        MavenBuild.Result refused = build.runAllowingFailure(with(lib, cut, versions));
-        assertNotEquals(0, refused.exitCode(), refused.log());
-        assertTrue(refused.log().contains("[mojo-io] REFUSED version-mapping: what " + goal + "@more-resources did to "
-                + "com.example.samples:lib-core cannot be replayed (execution changed project resources)"), refused.log());
-        assertTrue(refused.log().contains("-Dmojoio.rerun=" + goal), refused.log());
-        assertFalse(ran(refused, "jar", "lib-core"), refused.log());
-
-        MavenBuild.Result released = build.run(with(lib, cut, versions, "-Dmojoio.rerun=" + goal));
+        MavenBuild.Result released = build.run(with(lib, cut, "-Dmojoio.versions=.=2.0.0"));
         assertTrue(ran(released, "add-resource", "lib-core"), released.log());
+        assertFalse(ran(released, "compile", "lib-core"), released.log());
         assertTrue(Files.isRegularFile(build.dir().resolve("lib-core/target/lib-core-2.0.0.jar")), released.log());
     }
 
