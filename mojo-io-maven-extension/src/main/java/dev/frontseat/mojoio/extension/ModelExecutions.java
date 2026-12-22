@@ -26,8 +26,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * project's configuration of it, merged with its descriptor's defaults). A plugin the reactor builds is
  * never read; an execution the model gives no phase is placed by its plugin's descriptor; one bound to a
  * phase after {@code verify} (after {@code deploy}, for a fetch of a build that ends there), to {@code none} or
- * to no phase at all is left out. What a fork names and the
- * model does not is not walked.
+ * to no phase at all is left out. What a fork names and the model does not is not walked.
  */
 @Named
 @Singleton

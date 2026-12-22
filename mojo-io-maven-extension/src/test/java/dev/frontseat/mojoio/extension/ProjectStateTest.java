@@ -182,7 +182,7 @@ class ProjectStateTest {
                     () -> MojoIoExecutionStrategy.pomOfItsVersion(project, replayed, here)).getMessage();
             assertTrue(refused.startsWith("[mojo-io] REFUSED version-mapping: the POM " + flatten + "@flatten set for "
                     + "g:a, .flattened-pom.xml, says version 0.0.0, and the project is at 2.0.0"), refused);
-            assertTrue(refused.contains("-Dmojoio.rerun=" + flatten + " "), refused);
+            assertTrue(refused.contains("(-Dmojoio.rerun=" + flatten + ")"), refused);
         }
         for (String version : List.of("2.0.0", "${revision}")) {
             Files.writeString(pom, "<project><version>" + version + "</version></project>");

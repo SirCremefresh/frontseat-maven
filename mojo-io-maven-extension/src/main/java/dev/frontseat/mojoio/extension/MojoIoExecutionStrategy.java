@@ -132,7 +132,7 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
                     throw refused(project, "the POM " + execution.getKey() + " set for " + id(project) + ", "
                             + pom.getName() + ", says version " + says + ", and the project is at " + project.getVersion()
                             + ": a build at another version wrote it, and it would be published as this one's. Run the "
-                            + "goal again in this build (-Dmojoio.rerun=" + goal + " where mojoio.from leaves it out).");
+                            + "goal again in this build (-Dmojoio.rerun=" + goal + ").");
                 }
             }
         }
@@ -242,12 +242,12 @@ public class MojoIoExecutionStrategy implements MojosExecutionStrategy {
     }
 
     /**
-     * {@code mojoio.only}: replays, through package, the plugins built in this reactor that the projects of
-     * the build use, with what they need (see UpstreamState#reactorPlugins). Called before Maven plans: Maven
-     * 3 plans every project from its plugins' descriptors before this strategy is called for it, and finds a
-     * reactor plugin's jar only by the artifact file replay sets.
+     * {@code mojoio.only}: replays, through package, the reactor's own plugins that the build uses, with what they
+     * need ({@link UpstreamState#reactorPlugins}). Called before Maven plans: Maven 3 plans every project from its
+     * plugins' descriptors before this strategy is called, and finds a reactor plugin's jar only by the artifact
+     * file replay sets.
      */
-    synchronized void replayReactorPlugins(MavenSession session, MojoIoConfig config) {
+    void replayReactorPlugins(MavenSession session, MojoIoConfig config) {
         Set<String> through = lifecycle(session).doneBy("package");
         for (MavenProject plugin : UpstreamState.reactorPlugins(session, config)) {
             replay(session, plugin, through);
