@@ -6,6 +6,5 @@
     <artifactId>parent</artifactId>
     <version>${revision}</version>
   </parent>
-  <!-- Not released in the run: what names it names the version it was last released at. -->
   <artifactId>base</artifactId>
 </project>

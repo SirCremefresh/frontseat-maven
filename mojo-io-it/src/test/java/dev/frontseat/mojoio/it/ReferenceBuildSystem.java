@@ -154,8 +154,8 @@ final class ReferenceBuildSystem {
         return outcomes;
     }
 
-    private Outcome run(Task task, Map<String, List<String>> waits,
-                        Map<String, Path> outputs, Map<String, String> outputHashes) throws IOException {
+    private Outcome run(Task task, Map<String, List<String>> waits, Map<String, Path> outputs,
+                        Map<String, String> outputHashes) throws IOException {
         StringBuilder key = new StringBuilder(task.id()).append('|').append(task.stage());
         key.append("|inputs=").append(inputsHash(task.project()));
         for (String w : task.waitsOn()) {

@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  A reactor as a build tool keeps it: every project at ${revision}, which is 0.0.0, built and cached at that
-  version, and released by packaging it again at the versions of the release (mojoio.versions, mojoio.released)
-  over what the build at 0.0.0 left. base is not released in the run and is named at the version it was last
-  released at; lib and app are released at versions of their own. flatten makes the POM each publishes
-  (updatePomFile), with no parent. What is written before a project is packed and says its version: flatten's
-  POM, Spring Boot's build-info.properties, a filtered resource. What is written as it is packed: the jar's name,
-  its manifest, pom.properties and the POM beside it, the sources jar, the jars a Spring Boot archive nests.
-
-  A release names the three goals of the first kind to run again (mojoio.rerun). The profile `late` binds them
-  late instead, to prepare-package: flatten there, build-info and the filtering of resources there once more.
+  A reactor as a build tool keeps it: every project at ${revision}, which is 0.0.0, and released at versions of its
+  own (ReleasePackageIT). Written before a project is packed, and saying its version: flatten's POM (updatePomFile),
+  Spring Boot's build-info.properties, a filtered resource. As it is packed: the jar's name, its manifest,
+  pom.properties and the POM beside it, the sources jar, the jars a Spring Boot archive nests.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -29,7 +23,6 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <maven.compiler.release>17</maven.compiler.release>
-    <flatten.phase>process-resources</flatten.phase>
   </properties>
 
   <build>
@@ -77,7 +70,7 @@
         <executions>
           <execution>
             <id>flatten</id>
-            <phase>${flatten.phase}</phase>
+            <phase>process-resources</phase>
             <goals><goal>flatten</goal></goals>
           </execution>
         </executions>
@@ -93,27 +86,4 @@
       </plugin>
     </plugins>
   </build>
-
-  <profiles>
-    <profile>
-      <id>late</id>
-      <properties>
-        <flatten.phase>prepare-package</flatten.phase>
-      </properties>
-      <build>
-        <plugins>
-          <plugin>
-            <artifactId>maven-resources-plugin</artifactId>
-            <executions>
-              <execution>
-                <id>resources-at-the-version</id>
-                <phase>prepare-package</phase>
-                <goals><goal>resources</goal></goals>
-              </execution>
-            </executions>
-          </plugin>
-        </plugins>
-      </build>
-    </profile>
-  </profiles>
 </project>

@@ -12,9 +12,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * flatten-maven-plugin with updatePomFile makes the flattened POM the project's POM file and its original
- * model, in the Maven process that runs it. A build system runs what comes after, of the project and of
- * the projects built on it, in later processes, each on what the tasks before it left: there the POM file,
- * the original model and the jar a project attached come from replayed state.
+ * model. In a later run, of the project or of one built on it, both come from replayed state, as the jars it
+ * attached do.
  */
 class FlattenIT {
 

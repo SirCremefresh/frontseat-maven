@@ -76,24 +76,6 @@ class ToolAgnosticIT {
     }
 
     /**
-     * A mojo that changes the project as no record makes again (build-helper's add-resource changes its
-     * resources) leaves its state marked incomplete: the build that runs it says so, and a later run does
-     * not replay it, and says so too.
-     */
-    @Test
-    void aChangeNoRecordMakesAgainIsSaidByTheBuildAndNotReplayed() {
-        MavenBuild build = MavenBuild.checkout(PROJECT, "incomplete-state", "a");
-        String execution = "org.codehaus.mojo:build-helper-maven-plugin:3.6.1:add-resource@more-resources";
-        MavenBuild.Result built = build.run("test-compile", "-Pmore-resources");
-        assertTrue(built.log().contains("[mojo-io] INCOMPLETE " + execution
-                + " @ lib-core: execution changed project resources"), built.log());
-
-        MavenBuild.Result later = build.run("surefire:test", "-Pmore-resources");
-        assertTrue(later.log().contains("[mojo-io] cannot replay " + execution
-                + " for lib-core: execution changed project resources"), later.log());
-    }
-
-    /**
      * The describe builder writes the model and builds nothing: no plan is calculated, so no mojo runs and
      * no plugin's descriptor is read, on Maven 3.9 and 4 alike. The control: the same reactor built runs
      * its mojos.

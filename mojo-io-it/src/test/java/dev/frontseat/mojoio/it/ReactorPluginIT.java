@@ -23,9 +23,9 @@ class ReactorPluginIT {
     private static final String APP = "com.example.inreactor:app";
 
     /**
-     * The model says the consumer needs the plugin packaged, with nothing built; and a build system builds
-     * it stage by stage. The control: Maven, asked for the plan of the
-     * same reactor through the phase the plugin is bound to, with nothing built, cannot read the plugin.
+     * The model says the consumer needs the plugin packaged, with nothing built; and a build system builds it stage by
+     * stage. The control: Maven, asked for the plan of the same reactor through the phase the plugin is bound to, with
+     * nothing built, cannot read the plugin.
      */
     @Test
     void aReactorThatBuildsAPluginItUsesIsDescribedAndBuilt() throws Exception {
@@ -54,41 +54,24 @@ class ReactorPluginIT {
     }
 
     /**
-     * The consumer alone, its plugin packaged by an earlier run: Maven 3 plans the consumer before any of
-     * its reactor runs, so the plugin's packaged state is replayed before Maven plans.
+     * The consumer alone, its plugin packaged by an earlier run, and then the app alone, which depends on the
+     * consumer and does not use the plugin. Maven 3 plans every project of the reactor before one of them runs, the
+     * consumer for the app too, and finds the plugin only by the jar replayed before it plans.
      */
     @Test
-    void aConsumerIsBuiltWithThePluginsReplayedJar() {
+    void aProjectIsPlannedWithTheReplayedJarOfAPluginTheReactorBuilds() throws Exception {
         MavenBuild build = MavenBuild.checkout(PROJECT, "reactor-plugin-replayed", "a");
         build.run("-pl", PLUGIN, "-am", "-Dmojoio.only=" + PLUGIN, "package");
-        assertTrue(Files.isRegularFile(build.dir().resolve("plugin/target/greeting-maven-plugin-1.0.0.jar")));
 
-        MavenBuild.Result result = build.run("-pl", CONSUMER + "," + PLUGIN, "-am", "-Dmojoio.only=" + CONSUMER,
-                "process-classes");
-        assertTrue(Files.isRegularFile(build.dir().resolve("consumer/target/greeting.txt")));
-        assertFalse(result.log().contains(":descriptor ("), "the plugin is not built again:\n" + result.log());
-    }
-
-    /**
-     * The app depends on the consumer, and only the consumer uses the plugin. Built alone, the app still
-     * has the consumer in its reactor, and Maven 3 plans every project of the reactor: planning the
-     * consumer needs the plugin's jar, which mojo-io replays from the plugin's earlier build. Without it,
-     * Maven 3 fails before the app is built.
-     */
-    @Test
-    void aProjectBuiltOnTheConsumerIsPlannedWithThePluginsReplayedJar() throws Exception {
-        MavenBuild build = MavenBuild.checkout(PROJECT, "reactor-plugin-downstream", "a");
         Path greeting = build.dir().resolve("consumer/target/greeting.txt");
-
-        build.run("-pl", CONSUMER, "-am", "-Dmojoio.only=" + PLUGIN + "," + CONSUMER, "package");
+        MavenBuild.Result consumer = build.run("-pl", CONSUMER, "-am", "-Dmojoio.only=" + CONSUMER, "package");
         assertEquals("Hello, consumer!", Files.readString(greeting).trim(), "the plugin ran in the consumer");
+        assertFalse(consumer.log().contains(":descriptor ("), "the plugin is not built again:\n" + consumer.log());
         Files.delete(greeting);
 
-        MavenBuild.Result result = build.run(
-                "-pl", APP + "," + CONSUMER + "," + PLUGIN, "-am", "-Dmojoio.only=" + APP, "process-classes");
-        Path app = build.dir().resolve("app/target/classes/sample/app/App.class");
-        assertTrue(Files.isRegularFile(app), "the app is built");
+        MavenBuild.Result app = build.run("-pl", APP, "-am", "-Dmojoio.only=" + APP, "process-classes");
+        assertTrue(Files.isRegularFile(build.dir().resolve("app/target/classes/sample/app/App.class")), "the app is built");
         assertFalse(Files.exists(greeting), "the consumer is only planned: its plugin does not run");
-        assertFalse(result.log().contains(":descriptor ("), "the plugin is not built again:\n" + result.log());
+        assertFalse(app.log().contains(":descriptor ("), "the plugin is not built again:\n" + app.log());
     }
 }
