@@ -131,6 +131,12 @@ final class VersionMapping {
 
     private static volatile VersionMapping current;
 
+    /**
+     * What {@link #fileOf} answered in this session. Maven says of every version of every project's effective model
+     * where it read it, so a few files are asked for hundreds of thousands of times in a large reactor.
+     */
+    private static final Map<String, Path> FILES = new ConcurrentHashMap<>();
+
     /** The places of each POM, by its file. */
     private final Map<Path, List<Place>> places;
     /** The entries each POM is given of its own, by its file. */
@@ -180,6 +186,7 @@ final class VersionMapping {
     static void clear() {
         VersionMapping last = current;
         current = null;
+        FILES.clear();
         if (last != null) {
             for (Path each : last.written.values()) {
                 try {
@@ -1258,6 +1265,10 @@ final class VersionMapping {
 
     /** The file Maven names as where it read something (a path, or a {@code file:} URI); {@code null} for none. */
     static Path fileOf(String location) {
+        return FILES.computeIfAbsent(location, VersionMapping::file);
+    }
+
+    private static Path file(String location) {
         try {
             return real(location.startsWith("file:") ? Path.of(java.net.URI.create(location)) : Path.of(location));
         } catch (RuntimeException notAFile) {
