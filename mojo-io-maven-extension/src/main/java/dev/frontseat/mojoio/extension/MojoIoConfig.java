@@ -47,9 +47,6 @@ import org.apache.maven.project.MavenProject;
  *       build information, a filtered resource) is written again by a task that runs at other versions
  *       ({@code mojoio.versions}). With no {@code mojoio.from}, and for a goal bound at that phase or later, it
  *       changes nothing: the execution runs as it would.</li>
- *   <li>{@code mojoio.artifact.expect} (default unset): where a tool expects the main artifact of the one
- *       project whose mojos run; once the build has passed, mojo-io says by name where Maven made it
- *       elsewhere, and fails nothing.</li>
  *   <li>{@code mojoio.testReport} (default unset): where the run's test report is written
  *       ({@link TestReport}).</li>
  *   <li>{@code mojoio.versions} (default unset): comma-separated {@code directory=version}: each project whose
@@ -70,7 +67,6 @@ import org.apache.maven.project.MavenProject;
  */
 public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> only, String from, Set<String> omit,
                            Set<String> rerun,
-                           Path artifactExpect,
                            Map<Path, String> versions, Map<Path, String> released, Map<String, String> versionsOf,
                            List<Path> reactors) {
 
@@ -132,7 +128,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
                 get(user, system, "mojoio.from", null),
                 new TreeSet<>(list(get(user, system, "mojoio.omit", ""))),
                 goals("mojoio.rerun", get(user, system, "mojoio.rerun", "")),
-                path(base, get(user, system, "mojoio.artifact.expect", null)),
                 directories(reactor, "mojoio.versions", get(user, system, "mojoio.versions", "")),
                 directories(reactor, "mojoio.released", get(user, system, "mojoio.released", "")),
                 coordinates(get(user, system, "mojoio.versions.of", "")),
@@ -212,10 +207,6 @@ public record MojoIoConfig(List<Path> describe, Resolve resolve, Set<String> onl
     private static List<String> list(String value) {
         return Arrays.stream(value.split("\\s*,\\s*")).map(String::trim).filter(x -> !x.isBlank())
                 .collect(Collectors.toList());
-    }
-
-    private static Path path(Path base, String file) {
-        return file == null ? null : base.resolve(file).toAbsolutePath().normalize();
     }
 
     private static String get(Properties user, Properties system, String name, String def) {

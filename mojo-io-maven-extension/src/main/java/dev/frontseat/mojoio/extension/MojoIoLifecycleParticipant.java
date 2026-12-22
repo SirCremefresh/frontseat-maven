@@ -25,9 +25,8 @@ import org.eclipse.aether.DefaultRepositorySystemSession;
  * At the start of the session: decides where a release's versions are mapped ({@link VersionMapping}).
  * Once the projects are read: refuses what a release or a fetch cannot hold, and replays the plugins the
  * reactor builds that a task uses, before Maven plans it. At the end: makes what a fetch left the same
- * each time ({@link FetchedRepository}), checks that a build restricted with
- * {@code mojoio.only} really built the projects it names, and says where Maven made a main artifact that
- * a tool expected elsewhere ({@code mojoio.artifact.expect}).
+ * each time ({@link FetchedRepository}), and checks that a build restricted with
+ * {@code mojoio.only} really built the projects it names.
  */
 @Named("mojo-io")
 @Singleton
@@ -416,37 +415,11 @@ public class MojoIoLifecycleParticipant extends AbstractMavenLifecycleParticipan
         }
         try {
             checkSelected(session, config);
-            if (!failed) {
-                expected(session, config);
-            }
         } catch (MavenExecutionException failure) {
             testReport.finish(session, false);
             throw failure;
         }
         testReport.finish(session, !failed);
-    }
-
-    /**
-     * Says by name where the one project whose mojos ran has a main artifact elsewhere than a tool expected
-     * ({@code mojoio.artifact.expect}), or none: the tool predicted it from the model, and what depends on
-     * it by that path will not find it. Fails nothing.
-     */
-    private static void expected(MavenSession session, MojoIoConfig config) {
-        if (config.artifactExpect() == null || session.getProjects() == null) {
-            return;
-        }
-        java.util.List<MavenProject> running = session.getProjects().stream().filter(config::runs).toList();
-        if (running.size() != 1) {
-            return;
-        }
-        MavenProject project = running.get(0);
-        java.io.File made = project.getArtifact() == null ? null : project.getArtifact().getFile();
-        java.nio.file.Path at = made == null || !made.isFile() ? null : made.toPath().toAbsolutePath().normalize();
-        if (!config.artifactExpect().equals(at)) {
-            org.slf4j.LoggerFactory.getLogger(MojoIoLifecycleParticipant.class).warn(
-                    "[mojo-io] ARTIFACT {} was expected at {}, and Maven made {}", Model.id(project),
-                    config.artifactExpect(), at == null ? "no main artifact file" : at.toString());
-        }
     }
 
     private void checkSelected(MavenSession session, MojoIoConfig config) throws MavenExecutionException {
